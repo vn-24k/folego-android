@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fôlego</string>
+    <string name="tile_label">Fôlego</string>
+    <string name="nav_home">Início</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_health">Saúde</string>
+    <string name="nav_settings">Ajustes</string>
+</resources>
