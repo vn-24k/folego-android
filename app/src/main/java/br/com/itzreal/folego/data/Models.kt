@@ -14,7 +14,10 @@ data class DeviceSnapshot(
     val ramAvailableBytes: Long,
     val isLowMemory: Boolean,
     val storageTotalBytes: Long,
-    val storageFreeBytes: Long
+    val storageFreeBytes: Long,
+    val swapTotalMb: Long = 0L,
+    val swapUsedMb: Long = 0L,
+    val psiSomeAvg10: Float? = null
 ) {
     val ramUsedBytes: Long
         get() = (ramTotalBytes - ramAvailableBytes).coerceAtLeast(0L)
@@ -22,6 +25,11 @@ data class DeviceSnapshot(
     val ramUsedPercent: Int
         get() = if (ramTotalBytes > 0L) {
             ((ramUsedBytes * 100L) / ramTotalBytes).toInt().coerceIn(0, 100)
+        } else 0
+
+    val swapUsedPercent: Int
+        get() = if (swapTotalMb > 0L) {
+            ((swapUsedMb * 100L) / swapTotalMb).toInt().coerceIn(0, 100)
         } else 0
 
     val storageUsedPercent: Int
@@ -59,15 +67,72 @@ data class OptimizationReport(
     val freedStorageMb: Long,
     val tempBeforeC: Float,
     val tempAfterC: Float,
-    val animationScaleApplied: Float?
+    val animationScaleApplied: Float?,
+    val containedApps: List<String> = emptyList()
 )
+
+data class ProcessMetric(
+    val packageName: String,
+    val label: String,
+    val cpuPercent: Float,
+    val rssMb: Float,
+    val isProtected: Boolean = false,
+    val isContained: Boolean = false
+) {
+    val impactScore: Float
+        get() = cpuPercent * 12f + rssMb
+}
+
+data class ThermalZoneReading(
+    val type: String,
+    val name: String,
+    val tempC: Float
+)
+
+data class ThermalDiagnostics(
+    val throttlingLevel: Int,
+    val throttlingLabel: String,
+    val zones: List<ThermalZoneReading>,
+    val activeWakelocksCount: Int,
+    val wakelockHighlights: List<String>
+)
+
+data class ContainmentState(
+    val packageName: String,
+    val previousBucket: String,
+    val previousBgOp: String,
+    val wasSuspended: Boolean,
+    val isSuspendedNow: Boolean,
+    val appliedAtMs: Long,
+    val reason: String
+)
+
+data class ThermalRollbackSnapshot(
+    val activeLevel: Int,
+    val savedBrightness: Int,
+    val savedBrightnessMode: Int,
+    val savedLowPower: Boolean,
+    val savedRefreshRate: Float,
+    val savedAtMs: Long
+)
+
+enum class ThermalActionLevel(val code: Int, val label: String) {
+    COOL(0, "Normal"),
+    LEVEL_1_CONTENTION(1, "Nível 1 • Contenção"),
+    LEVEL_2_REDUCE(2, "Nível 2 • Alívio"),
+    LEVEL_3_EMERGENCY(3, "Nível 3 • Crítico")
+}
 
 data class AppEntry(
     val packageName: String,
     val label: String,
     val isProtected: Boolean,
     val isRunning: Boolean,
-    val recentForegroundMinutes: Long
+    val recentForegroundMinutes: Long,
+    val cpuPercent: Float = 0f,
+    val rssMb: Float = 0f,
+    val isContained: Boolean = false,
+    val isSuspended: Boolean = false
 )
 
 enum class TurboStatus {

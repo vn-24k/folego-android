@@ -16,6 +16,7 @@ import android.os.StatFs
 import android.provider.Settings
 import br.com.itzreal.folego.data.AppEntry
 import br.com.itzreal.folego.data.DeviceSnapshot
+import br.com.itzreal.folego.data.ProcessMetric
 import java.util.Locale
 
 object DeviceTelemetry {
@@ -66,7 +67,6 @@ object DeviceTelemetry {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val rawCurrent = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         val currentMa = if (rawCurrent != null && rawCurrent != Int.MIN_VALUE && rawCurrent != 0) {
-            // Alguns aparelhos reportam em microamperes (µA), outros já em miliamperes (mA).
             if (kotlin.math.abs(rawCurrent) > 10_000) rawCurrent / 1000 else rawCurrent
         } else null
 
@@ -77,6 +77,8 @@ object DeviceTelemetry {
         val statFs = StatFs(Environment.getDataDirectory().path)
         val totalStorage = statFs.totalBytes
         val freeStorage = statFs.availableBytes
+
+        val pressure = SystemDiagnostics.readLocalMemoryPressure()
 
         return DeviceSnapshot(
             timestampMs = System.currentTimeMillis(),
@@ -92,7 +94,10 @@ object DeviceTelemetry {
             ramAvailableBytes = memInfo.availMem,
             isLowMemory = memInfo.lowMemory,
             storageTotalBytes = totalStorage,
-            storageFreeBytes = freeStorage
+            storageFreeBytes = freeStorage,
+            swapTotalMb = pressure.swapTotalMb,
+            swapUsedMb = pressure.swapUsedMb,
+            psiSomeAvg10 = pressure.psiSomeAvg10
         )
     }
 
@@ -137,7 +142,10 @@ object DeviceTelemetry {
     fun getInstalledUserApps(
         context: Context,
         protectedSet: Set<String>,
-        runningSet: Set<String>
+        runningSet: Set<String>,
+        metricsMap: Map<String, ProcessMetric> = emptyMap(),
+        containedSet: Set<String> = emptySet(),
+        suspendedSet: Set<String> = emptySet()
     ): List<AppEntry> {
         val pm = context.packageManager
         val usageMap = getRecentUsageMinutesMap(context)
@@ -159,16 +167,22 @@ object DeviceTelemetry {
             .map { info ->
                 val label = runCatching { pm.getApplicationLabel(info).toString() }
                     .getOrDefault(info.packageName)
+                val metric = metricsMap[info.packageName]
                 AppEntry(
                     packageName = info.packageName,
                     label = label,
                     isProtected = info.packageName in protectedSet,
-                    isRunning = info.packageName in runningSet,
-                    recentForegroundMinutes = usageMap[info.packageName] ?: 0L
+                    isRunning = info.packageName in runningSet || metric != null,
+                    recentForegroundMinutes = usageMap[info.packageName] ?: 0L,
+                    cpuPercent = metric?.cpuPercent ?: 0f,
+                    rssMb = metric?.rssMb ?: 0f,
+                    isContained = info.packageName in containedSet,
+                    isSuspended = info.packageName in suspendedSet
                 )
             }
             .sortedWith(
-                compareByDescending<AppEntry> { it.isRunning }
+                compareByDescending<AppEntry> { it.cpuPercent * 12f + it.rssMb }
+                    .thenByDescending { it.isRunning }
                     .thenByDescending { it.recentForegroundMinutes }
                     .thenBy { it.label.lowercase(Locale.getDefault()) }
             )
@@ -193,13 +207,22 @@ object DeviceTelemetry {
         }
     }
 
+    fun formatMb(mb: Long): String {
+        return if (mb >= 1024L) {
+            String.format(Locale("pt", "BR"), "%.1f GB", mb / 1024.0)
+        } else {
+            "$mb MB"
+        }
+    }
+
     fun formatTemp(tempC: Float): String {
         return String.format(Locale("pt", "BR"), "%.1f °C", tempC)
     }
 
     fun thermalLabel(tempC: Float): String = when {
-        tempC >= 42.0f -> "Quente demais"
+        tempC >= 42.0f -> "Crítico"
         tempC >= 40.0f -> "Quente"
+        tempC >= 38.0f -> "Aquecendo"
         tempC >= 36.0f -> "Morno"
         else -> "Fresco"
     }

@@ -8,19 +8,32 @@ import android.provider.Settings
 import br.com.itzreal.folego.data.OptimizationRecord
 import br.com.itzreal.folego.data.OptimizationReport
 import br.com.itzreal.folego.data.OptimizationStore
+import br.com.itzreal.folego.data.ProcessMetric
+import br.com.itzreal.folego.data.ThermalDiagnostics
 
 class OptimizerEngine(
     private val context: Context,
     private val store: OptimizationStore
 ) {
+    val containment = ContainmentManager(context, store)
+    val thermal = ThermalEngine(context, store)
 
     fun runFullBoost(onProgress: (String) -> Unit = {}): OptimizationReport {
         val before = DeviceTelemetry.captureSnapshot(context)
         val steps = mutableListOf<String>()
         val stoppedLabels = mutableListOf<String>()
+        val containedLabels = mutableListOf<String>()
         val service = ShizukuBridge.awaitService(context, timeoutMs = 1800L)
         val protectedSet = ProtectedApps.getOrInitProtected(context, store)
         var appliedAnim: Float? = null
+
+        onProgress("Analisando vilões de CPU, RAM e Swap...")
+        val pressureRaw = if (service != null) {
+            runCatching { service.getMemoryPressureRaw() }.getOrDefault("")
+        } else ""
+        val pressure = SystemDiagnostics.parseMemoryPressureRaw(pressureRaw)
+        val swapHigh = pressure.swapTotalMb > 0L &&
+            (pressure.swapUsedMb * 100L / pressure.swapTotalMb) >= 70L
 
         onProgress("Limpando cache temporário...")
         val ownCacheCleared = clearOwnCache()
@@ -35,27 +48,46 @@ class OptimizerEngine(
             steps.add("Cache local limpo (ative o Modo Turbo para limpar o cache de todos os apps).")
         }
 
-        onProgress("Encerrando apps pesados fora da proteção...")
-        val candidatePackages = collectStoppablePackages(service, protectedSet)
-        if (service != null && candidatePackages.isNotEmpty()) {
+        onProgress("Contendo vilões reais em segundo plano...")
+        if (service != null) {
             val pm = context.packageManager
-            for (pkg in candidatePackages) {
-                val ok = runCatching { service.forceStopPackage(pkg) }.getOrDefault(false)
-                if (ok) {
-                    stoppedLabels.add(appLabel(pm, pkg))
+            val containedSet = containment.getContainedPackageNames()
+            val metricsRaw = runCatching { service.getProcessMetricsCsv() }.getOrDefault("")
+            val metrics = SystemDiagnostics.parseProcessMetrics(context, metricsRaw, protectedSet, containedSet)
+
+            val villains = metrics.filter { !it.isProtected }
+            val heavyThresholdCpu = if (swapHigh || before.batteryTempC >= 39.0f) 0.5f else 1.5f
+            val heavyThresholdRam = if (swapHigh || before.batteryTempC >= 39.0f) 90f else 130f
+
+            val targetsToContain = villains.take(5)
+            for (item in targetsToContain) {
+                if (containment.containPackage(item.packageName, suspendAlso = false, reason = "Otimização inteligente")) {
+                    containedLabels.add(item.label)
+                }
+                val isHeavy = item.cpuPercent >= heavyThresholdCpu || item.rssMb >= heavyThresholdRam
+                if (isHeavy && runCatching { service.forceStopPackage(item.packageName) }.getOrDefault(false)) {
+                    stoppedLabels.add(item.label)
                 }
             }
+
+            if (containedLabels.isNotEmpty()) {
+                steps.add("${containedLabels.size} vilão(ões) contido(s) no Android (bucket restricted + fundo bloqueado).")
+            }
             if (stoppedLabels.isNotEmpty()) {
-                steps.add("${stoppedLabels.size} app(s) em segundo plano encerrados com segurança.")
-            } else {
-                steps.add("Nenhum app pesado fora da lista protegida precisou ser encerrado.")
+                steps.add("${stoppedLabels.size} app(s) com alto consumo encerrado(s) agora.")
+            }
+            if (containedLabels.isEmpty() && stoppedLabels.isEmpty()) {
+                steps.add("Nenhum vilão fora da proteção precisou ser encerrado — aparelho já está equilibrado.")
+            }
+            if (swapHigh) {
+                val pct = pressure.swapUsedMb * 100L / pressure.swapTotalMb
+                steps.add("Atenção: Swap/ZRAM estava em $pct% (${DeviceTelemetry.formatMb(pressure.swapUsedMb)} em uso).")
             }
         } else {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            candidatePackages.forEach { pkg ->
-                runCatching { am?.killBackgroundProcesses(pkg) }
-            }
-            steps.add("Sinal padrão de alívio enviado aos processos ociosos (sem Modo Turbo o Android limita o corte real).")
+            val recent = collectRecentPackages(protectedSet)
+            recent.forEach { pkg -> runCatching { am?.killBackgroundProcesses(pkg) } }
+            steps.add("Sinal padrão enviado aos processos ociosos (ative o Modo Turbo para conter vilões reais).")
         }
 
         val targetScale = store.getPreferredAnimationScale()
@@ -75,10 +107,11 @@ class OptimizerEngine(
         }
 
         if (before.batteryTempC >= 39.0f && service != null) {
-            onProgress("Temperatura alta detectada — ativando alívio...")
-            val savedPower = runCatching { service.setLowPowerMode(true) }.getOrDefault(false)
-            if (savedPower) {
-                steps.add("Economia de energia ativada para reduzir aquecimento.")
+            onProgress("Temperatura elevada — acionando motor térmico...")
+            val slope = SystemDiagnostics.computeTempSlopeCPerMin(store.getTempSamples())
+            val eval = thermal.evaluate(before, slope)
+            if (!eval.actionTaken.isNullOrBlank()) {
+                steps.add("Térmico (${eval.level.label}): ${eval.actionTaken}")
             }
         }
 
@@ -92,7 +125,7 @@ class OptimizerEngine(
             .coerceAtLeast(0L)
 
         val report = OptimizationReport(
-            title = if (service != null) "Otimização Turbo" else "Otimização Padrão",
+            title = if (service != null) "Otimização Inteligente" else "Otimização Padrão",
             usedTurbo = service != null,
             steps = steps,
             stoppedApps = stoppedLabels,
@@ -100,7 +133,8 @@ class OptimizerEngine(
             freedStorageMb = freedStorageMb,
             tempBeforeC = before.batteryTempC,
             tempAfterC = after.batteryTempC,
-            animationScaleApplied = appliedAnim
+            animationScaleApplied = appliedAnim,
+            containedApps = containedLabels
         )
         persistReport(report)
         return report
@@ -148,24 +182,41 @@ class OptimizerEngine(
         val service = ShizukuBridge.awaitService(context, timeoutMs = 1500L)
         val protectedSet = ProtectedApps.getOrInitProtected(context, store)
         val stoppedLabels = mutableListOf<String>()
+        val containedLabels = mutableListOf<String>()
         val steps = mutableListOf<String>()
 
-        val candidates = collectStoppablePackages(service, protectedSet)
         if (service != null) {
-            val pm = context.packageManager
-            for (pkg in candidates) {
-                if (runCatching { service.forceStopPackage(pkg) }.getOrDefault(false)) {
-                    stoppedLabels.add(appLabel(pm, pkg))
+            val containedSet = containment.getContainedPackageNames()
+            val metricsRaw = runCatching { service.getProcessMetricsCsv() }.getOrDefault("")
+            val villains = SystemDiagnostics.parseProcessMetrics(context, metricsRaw, protectedSet, containedSet)
+                .filter { !it.isProtected && (it.cpuPercent >= 0.5f || it.rssMb >= 90f) }
+                .take(8)
+
+            for (item in villains) {
+                if (containment.containPackage(item.packageName, suspendAlso = false, reason = "Alívio térmico manual")) {
+                    containedLabels.add(item.label)
+                }
+                if (runCatching { service.forceStopPackage(item.packageName) }.getOrDefault(false)) {
+                    stoppedLabels.add(item.label)
                 }
             }
+            if (containedLabels.isNotEmpty()) {
+                steps.add("${containedLabels.size} vilão(ões) contido(s) em segundo plano.")
+            }
             if (stoppedLabels.isNotEmpty()) {
-                steps.add("${stoppedLabels.size} app(s) pausados para aliviar o processador.")
+                steps.add("${stoppedLabels.size} app(s) pesados pausados para aliviar o processador.")
             }
             if (runCatching { service.setLowPowerMode(true) }.getOrDefault(false)) {
                 steps.add("Economia de energia ativada para reduzir o calor gerado.")
             }
             if (runCatching { service.setScreenBrightness(75) }.getOrDefault(false)) {
                 steps.add("Brilho reduzido para 30% (a tela é uma das maiores fontes de calor).")
+            }
+            val rr = runCatching { service.getPeakRefreshRate() }.getOrDefault(-1f)
+            if (rr <= 0f || rr > 60.5f) {
+                if (runCatching { service.setPeakRefreshRate(60f) }.getOrDefault(false)) {
+                    steps.add("Taxa de atualização limitada a 60 Hz para poupar GPU e calor.")
+                }
             }
         } else if (Settings.System.canWrite(context)) {
             runCatching {
@@ -200,7 +251,8 @@ class OptimizerEngine(
             freedStorageMb = 0L,
             tempBeforeC = before.batteryTempC,
             tempAfterC = after.batteryTempC,
-            animationScaleApplied = null
+            animationScaleApplied = null,
+            containedApps = containedLabels
         )
         persistReport(report)
         return report
@@ -247,6 +299,47 @@ class OptimizerEngine(
         return runCatching { service.forceStopPackage(packageName) }.getOrDefault(false)
     }
 
+    fun containSingleApp(packageName: String, suspendAlso: Boolean = false): Boolean {
+        return containment.containPackage(
+            packageName = packageName,
+            suspendAlso = suspendAlso,
+            reason = "Contenção manual"
+        )
+    }
+
+    fun restoreSingleApp(packageName: String): Boolean {
+        return containment.restorePackage(packageName)
+    }
+
+    fun restoreAllAppsAndThermal(): Pair<Int, Boolean> {
+        val restoredApps = containment.restoreAll()
+        val restoredThermal = thermal.restoreThermalAdjustments()
+        return restoredApps to restoredThermal
+    }
+
+    fun fetchProcessMetrics(): List<ProcessMetric> {
+        val service = ShizukuBridge.getService(context) ?: return emptyList()
+        val raw = runCatching { service.getProcessMetricsCsv() }.getOrDefault("")
+        val protectedSet = ProtectedApps.getOrInitProtected(context, store)
+        val containedSet = containment.getContainedPackageNames()
+        return SystemDiagnostics.parseProcessMetrics(context, raw, protectedSet, containedSet)
+    }
+
+    fun fetchThermalDiagnostics(): ThermalDiagnostics? {
+        val service = ShizukuBridge.getService(context) ?: return null
+        val thermalRaw = runCatching { service.getThermalSummary() }.getOrDefault("")
+        val wakelocksRaw = runCatching { service.getWakelocksSummary() }.getOrDefault("")
+        if (thermalRaw.isBlank() && wakelocksRaw.isBlank()) return null
+        return SystemDiagnostics.parseThermalDiagnostics(thermalRaw, wakelocksRaw)
+    }
+
+    fun fetchSuspendedPackages(): Set<String> {
+        val service = ShizukuBridge.getService(context) ?: return emptySet()
+        val raw = runCatching { service.getSuspendedPackages() }.getOrDefault("")
+        if (raw.isBlank()) return emptySet()
+        return raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
     fun getRunningUserPackages(): Set<String> {
         val service = ShizukuBridge.getService(context) ?: return emptySet()
         val raw = runCatching { service.getRunningUserPackages() }.getOrDefault("")
@@ -260,26 +353,8 @@ class OptimizerEngine(
             .toSet()
     }
 
-    private fun collectStoppablePackages(
-        service: br.com.itzreal.folego.shizuku.IShellService?,
-        protectedSet: Set<String>
-    ): List<String> {
+    private fun collectRecentPackages(protectedSet: Set<String>): List<String> {
         val pm = context.packageManager
-        val running = if (service != null) {
-            runCatching { service.getRunningUserPackages() }
-                .getOrDefault("")
-                .lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .toSet()
-        } else emptySet()
-
-        if (running.isNotEmpty()) {
-            return running.filter { pkg ->
-                !ProtectedApps.isProtected(pkg, protectedSet) && isUserInstalled(pm, pkg)
-            }
-        }
-
         val recent = DeviceTelemetry.getRecentUsageMinutesMap(context, lookbackHours = 4).keys
         return recent.filter { pkg ->
             !ProtectedApps.isProtected(pkg, protectedSet) && isUserInstalled(pm, pkg)
@@ -294,12 +369,6 @@ class OptimizerEngine(
         }.getOrDefault(false)
     }
 
-    private fun appLabel(pm: PackageManager, pkg: String): String {
-        return runCatching {
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-        }.getOrDefault(pkg)
-    }
-
     private fun clearOwnCache(): Boolean {
         return runCatching {
             context.cacheDir?.deleteRecursively() ?: false
@@ -308,7 +377,8 @@ class OptimizerEngine(
 
     private fun persistReport(report: OptimizationReport) {
         val summaryParts = mutableListOf<String>()
-        if (report.stoppedApps.isNotEmpty()) summaryParts.add("${report.stoppedApps.size} app(s) pausados")
+        if (report.containedApps.isNotEmpty()) summaryParts.add("${report.containedApps.size} contido(s)")
+        if (report.stoppedApps.isNotEmpty()) summaryParts.add("${report.stoppedApps.size} pausado(s)")
         if (report.freedRamMb > 0L) summaryParts.add("+${report.freedRamMb} MB RAM")
         if (report.freedStorageMb > 0L) summaryParts.add("+${report.freedStorageMb} MB livres")
         if (report.animationScaleApplied != null) {

@@ -10,9 +10,11 @@ import androidx.recyclerview.widget.RecyclerView
 import br.com.itzreal.folego.R
 import br.com.itzreal.folego.data.AppEntry
 import com.google.android.material.button.MaterialButton
+import java.util.Locale
 
 class AppsAdapter(
     private val onToggleProtect: (AppEntry) -> Unit,
+    private val onToggleContain: (AppEntry) -> Unit,
     private val onStopApp: (AppEntry) -> Unit
 ) : RecyclerView.Adapter<AppsAdapter.ViewHolder>() {
 
@@ -38,7 +40,9 @@ class AppsAdapter(
         private val icon: ImageView = itemView.findViewById(R.id.imgAppIcon)
         private val name: TextView = itemView.findViewById(R.id.txtAppName)
         private val meta: TextView = itemView.findViewById(R.id.txtAppMeta)
+        private val badge: TextView = itemView.findViewById(R.id.txtAppBadge)
         private val btnProtect: MaterialButton = itemView.findViewById(R.id.btnToggleProtect)
+        private val btnContain: MaterialButton = itemView.findViewById(R.id.btnContainApp)
         private val btnStop: MaterialButton = itemView.findViewById(R.id.btnStopApp)
 
         fun bind(entry: AppEntry) {
@@ -54,12 +58,34 @@ class AppsAdapter(
             }
 
             val statusParts = mutableListOf<String>()
-            if (entry.isRunning) statusParts.add("Ativo")
+            if (entry.cpuPercent >= 0.1f) {
+                statusParts.add(String.format(Locale("pt", "BR"), "CPU %.1f%%", entry.cpuPercent))
+            }
+            if (entry.rssMb >= 1f) {
+                statusParts.add(String.format(Locale("pt", "BR"), "%.0f MB", entry.rssMb))
+            }
+            if (statusParts.isEmpty() && entry.isRunning) {
+                statusParts.add("Ativo")
+            }
             if (entry.recentForegroundMinutes > 0L) {
-                statusParts.add("${entry.recentForegroundMinutes} min recentes")
+                statusParts.add("${entry.recentForegroundMinutes} min")
             }
             if (statusParts.isEmpty()) statusParts.add(entry.packageName)
             meta.text = statusParts.joinToString(" • ")
+
+            when {
+                entry.isSuspended -> {
+                    badge.visibility = View.VISIBLE
+                    badge.text = "Congelado"
+                    badge.setTextColor(ContextCompat.getColor(ctx, R.color.accent_hot))
+                }
+                entry.isContained -> {
+                    badge.visibility = View.VISIBLE
+                    badge.text = "Contido"
+                    badge.setTextColor(ContextCompat.getColor(ctx, R.color.accent_warm))
+                }
+                else -> badge.visibility = View.GONE
+            }
 
             btnProtect.text = if (entry.isProtected) "Protegido" else "Proteger"
             btnProtect.setTextColor(
@@ -73,6 +99,22 @@ class AppsAdapter(
                 if (entry.isProtected) R.color.accent_cool else R.color.bg_border
             )
             btnProtect.setOnClickListener { onToggleProtect(entry) }
+
+            val isRestorable = entry.isContained || entry.isSuspended
+            btnContain.isEnabled = !entry.isProtected || isRestorable
+            btnContain.alpha = if (btnContain.isEnabled) 1.0f else 0.4f
+            btnContain.text = if (isRestorable) "Restaurar" else "Conter"
+            btnContain.setTextColor(
+                ContextCompat.getColor(
+                    ctx,
+                    if (isRestorable) R.color.accent_warm else R.color.text_secondary
+                )
+            )
+            btnContain.strokeColor = ContextCompat.getColorStateList(
+                ctx,
+                if (isRestorable) R.color.accent_warm else R.color.bg_border
+            )
+            btnContain.setOnClickListener { onToggleContain(entry) }
 
             btnStop.isEnabled = !entry.isProtected
             btnStop.alpha = if (entry.isProtected) 0.4f else 1.0f

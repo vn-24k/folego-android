@@ -32,21 +32,21 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Folego-v1.0.0.apk
-          ls -lh dist/Folego-v1.0.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Folego-v1.1.0.apk
+          ls -lh dist/Folego-v1.1.0.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Folego-APK
-          path: dist/Folego-v1.0.0.apk
+          path: dist/Folego-v1.1.0.apk
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Fôlego v1.0.0
-          files: dist/Folego-v1.0.0.apk
-          body: "Aplicativo Android nativo para monitoramento térmico real, limpeza de cache, controle de apps em segundo plano, fluidez de animações e otimização ART com 1 toque (suporte completo a Shizuku sem root)."
+          tag_name: v1.1.0
+          name: Fôlego v1.1.0
+          files: dist/Folego-v1.1.0.apk
+          body: "Fase 1 completa: Raio-X real de vilões (CPU%, RAM, Swap/ZRAM e throttling), contenção persistente reversível (Standby Bucket + AppOps), motor térmico escalonado em 3 níveis com auto-reversão e otimização orientada a vilões via Shizuku."
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

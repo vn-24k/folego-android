@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -25,10 +26,14 @@ import br.com.itzreal.folego.core.DeviceTelemetry
 import br.com.itzreal.folego.core.OptimizerEngine
 import br.com.itzreal.folego.core.ProtectedApps
 import br.com.itzreal.folego.core.ShizukuBridge
+import br.com.itzreal.folego.core.SystemDiagnostics
+import br.com.itzreal.folego.core.ThermalEngine
 import br.com.itzreal.folego.data.AppEntry
 import br.com.itzreal.folego.data.OptimizationReport
 import br.com.itzreal.folego.data.OptimizationStore
+import br.com.itzreal.folego.data.ProcessMetric
 import br.com.itzreal.folego.data.TempSample
+import br.com.itzreal.folego.data.ThermalActionLevel
 import br.com.itzreal.folego.data.TurboStatus
 import br.com.itzreal.folego.service.ThermalMonitorService
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -64,8 +69,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtRamSub: TextView
     private lateinit var txtStorageValue: TextView
     private lateinit var txtAnimScaleValue: TextView
+    private lateinit var txtSwapValue: TextView
+    private lateinit var txtSwapSub: TextView
+    private lateinit var txtSlopeValue: TextView
+    private lateinit var txtThermalLevelValue: TextView
     private lateinit var btnMainBoost: MaterialButton
     private lateinit var txtBoostProgress: TextView
+    private lateinit var cardRollbackBanner: LinearLayout
+    private lateinit var txtRollbackInfo: TextView
+    private lateinit var txtVillainsEmpty: TextView
+    private lateinit var layoutVillainsList: LinearLayout
     private lateinit var txtQuickFluencySub: TextView
     private lateinit var txtHomeProtectedSummary: TextView
 
@@ -78,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     // Health views
     private lateinit var chartTemp: TempChartView
     private lateinit var txtHealthDetails: TextView
+    private lateinit var txtAdvancedDiagnostics: TextView
     private lateinit var txtHistoryEmpty: TextView
     private lateinit var historyAdapter: HistoryAdapter
 
@@ -89,16 +103,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPermNotif: MaterialButton
     private lateinit var btnPermBattery: MaterialButton
     private lateinit var switchMonitor: SwitchMaterial
+    private lateinit var switchAutoThermal: SwitchMaterial
     private lateinit var txtPrefAnim: TextView
     private lateinit var txtPrefAlert: TextView
 
     private var isBusy = false
     private var updatingSwitch = false
+    private var lastVillainRefreshMs = 0L
 
     private val shizukuListener: () -> Unit = {
         mainHandler.post {
             refreshTurboUi()
             refreshPermissionButtons()
+            if (ShizukuBridge.getStatus(this) == TurboStatus.READY) {
+                refreshVillainsAsync()
+            }
         }
     }
 
@@ -114,6 +133,13 @@ class MainActivity : AppCompatActivity() {
     private val telemetryTicker = object : Runnable {
         override fun run() {
             refreshTelemetry()
+            val now = System.currentTimeMillis()
+            if (tabHome.visibility == View.VISIBLE &&
+                ShizukuBridge.getStatus(this@MainActivity) == TurboStatus.READY &&
+                now - lastVillainRefreshMs > 8_000L
+            ) {
+                refreshVillainsAsync()
+            }
             mainHandler.postDelayed(this, 2500L)
         }
     }
@@ -134,6 +160,7 @@ class MainActivity : AppCompatActivity() {
         refreshPreferencesUi()
         refreshPermissionButtons()
         refreshHistoryAndChart()
+        refreshVillainsAsync()
         loadAppsAsync()
     }
 
@@ -144,6 +171,7 @@ class MainActivity : AppCompatActivity() {
         refreshTelemetry()
         refreshPermissionButtons()
         refreshHistoryAndChart()
+        refreshRollbackBanner()
         mainHandler.post(telemetryTicker)
     }
 
@@ -176,8 +204,16 @@ class MainActivity : AppCompatActivity() {
         txtRamSub = findViewById(R.id.txtRamSub)
         txtStorageValue = findViewById(R.id.txtStorageValue)
         txtAnimScaleValue = findViewById(R.id.txtAnimScaleValue)
+        txtSwapValue = findViewById(R.id.txtSwapValue)
+        txtSwapSub = findViewById(R.id.txtSwapSub)
+        txtSlopeValue = findViewById(R.id.txtSlopeValue)
+        txtThermalLevelValue = findViewById(R.id.txtThermalLevelValue)
         btnMainBoost = findViewById(R.id.btnMainBoost)
         txtBoostProgress = findViewById(R.id.txtBoostProgress)
+        cardRollbackBanner = findViewById(R.id.cardRollbackBanner)
+        txtRollbackInfo = findViewById(R.id.txtRollbackInfo)
+        txtVillainsEmpty = findViewById(R.id.txtVillainsEmpty)
+        layoutVillainsList = findViewById(R.id.layoutVillainsList)
         txtQuickFluencySub = findViewById(R.id.txtQuickFluencySub)
         txtHomeProtectedSummary = findViewById(R.id.txtHomeProtectedSummary)
 
@@ -186,12 +222,14 @@ class MainActivity : AppCompatActivity() {
         rvApps.layoutManager = LinearLayoutManager(this)
         appsAdapter = AppsAdapter(
             onToggleProtect = { toggleAppProtection(it) },
+            onToggleContain = { toggleAppContainment(it) },
             onStopApp = { stopSingleApp(it) }
         )
         rvApps.adapter = appsAdapter
 
         chartTemp = findViewById(R.id.chartTemp)
         txtHealthDetails = findViewById(R.id.txtHealthDetails)
+        txtAdvancedDiagnostics = findViewById(R.id.txtAdvancedDiagnostics)
         txtHistoryEmpty = findViewById(R.id.txtHistoryEmpty)
         val rvHistory = findViewById<RecyclerView>(R.id.rvHistory)
         rvHistory.layoutManager = LinearLayoutManager(this)
@@ -205,6 +243,7 @@ class MainActivity : AppCompatActivity() {
         btnPermNotif = findViewById(R.id.btnPermNotif)
         btnPermBattery = findViewById(R.id.btnPermBattery)
         switchMonitor = findViewById(R.id.switchMonitor)
+        switchAutoThermal = findViewById(R.id.switchAutoThermal)
         txtPrefAnim = findViewById(R.id.txtPrefAnim)
         txtPrefAlert = findViewById(R.id.txtPrefAlert)
     }
@@ -217,8 +256,12 @@ class MainActivity : AppCompatActivity() {
             tabSettings.visibility = if (item.itemId == R.id.nav_settings) View.VISIBLE else View.GONE
 
             when (item.itemId) {
+                R.id.nav_home -> refreshVillainsAsync()
                 R.id.nav_apps -> loadAppsAsync()
-                R.id.nav_health -> refreshHistoryAndChart()
+                R.id.nav_health -> {
+                    refreshHistoryAndChart()
+                    refreshAdvancedDiagnosticsAsync()
+                }
                 R.id.nav_settings -> {
                     refreshTurboUi()
                     refreshPermissionButtons()
@@ -237,6 +280,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnQuickCache).setOnClickListener { runAction("cache") }
         findViewById<View>(R.id.btnQuickDexopt).setOnClickListener { confirmAndRunDexopt() }
         findViewById<View>(R.id.btnQuickFluency).setOnClickListener { cycleFluency() }
+        findViewById<View>(R.id.btnRefreshVillains).setOnClickListener { refreshVillainsAsync() }
+        findViewById<View>(R.id.btnQuickRestoreAll).setOnClickListener { confirmAndRestoreAll() }
+        findViewById<View>(R.id.btnRestoreAll).setOnClickListener { confirmAndRestoreAll() }
 
         findViewById<View>(R.id.btnFilterAll).setOnClickListener {
             currentFilter = AppFilter.ALL
@@ -248,6 +294,10 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btnFilterRunning).setOnClickListener {
             currentFilter = AppFilter.RUNNING
+            applyAppsFilter()
+        }
+        findViewById<View>(R.id.btnFilterContained).setOnClickListener {
+            currentFilter = AppFilter.CONTAINED
             applyAppsFilter()
         }
 
@@ -303,6 +353,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        switchAutoThermal.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingSwitch) return@setOnCheckedChangeListener
+            store.setAutoThermalEnabled(isChecked)
+            Toast.makeText(
+                this,
+                if (isChecked) "Alívio térmico automático ativado." else "Alívio térmico automático pausado.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         findViewById<View>(R.id.btnAnim0).setOnClickListener { setPreferredScaleAndApply(0.0f) }
         findViewById<View>(R.id.btnAnim05).setOnClickListener { setPreferredScaleAndApply(0.5f) }
         findViewById<View>(R.id.btnAnim1).setOnClickListener { setPreferredScaleAndApply(1.0f) }
@@ -315,12 +375,53 @@ class MainActivity : AppCompatActivity() {
     private fun refreshTelemetry() {
         val snap = DeviceTelemetry.captureSnapshot(this)
         store.appendTempSample(TempSample(snap.timestampMs, snap.batteryTempC))
+        val slope = SystemDiagnostics.computeTempSlopeCPerMin(store.getTempSamples())
 
         gaugeThermal.setTemperature(snap.batteryTempC)
         txtChargeBadge.text = if (snap.isCharging) "⚡ ${snap.batteryLevel}%" else "${snap.batteryLevel}%"
         txtRamValue.text = "${snap.ramUsedPercent}%"
         txtRamSub.text = "${DeviceTelemetry.formatBytesCompact(snap.ramAvailableBytes)} livres"
         txtStorageValue.text = DeviceTelemetry.formatBytesCompact(snap.storageFreeBytes)
+
+        if (snap.swapTotalMb > 0L) {
+            txtSwapValue.text = "${snap.swapUsedPercent}%"
+            txtSwapSub.text = "Swap ${DeviceTelemetry.formatMb(snap.swapUsedMb)}"
+            val colorRes = when {
+                snap.swapUsedPercent >= 75 -> R.color.accent_hot
+                snap.swapUsedPercent >= 50 -> R.color.accent_warm
+                else -> R.color.text_primary
+            }
+            txtSwapValue.setTextColor(ContextCompat.getColor(this, colorRes))
+        } else {
+            txtSwapValue.text = "--"
+            txtSwapSub.text = "Swap / ZRAM"
+        }
+
+        txtSlopeValue.text = SystemDiagnostics.formatSlope(slope)
+        txtSlopeValue.setTextColor(
+            ContextCompat.getColor(
+                this,
+                when {
+                    slope >= 1.0f -> R.color.accent_hot
+                    slope >= 0.4f -> R.color.accent_warm
+                    else -> R.color.text_primary
+                }
+            )
+        )
+
+        val level = ThermalEngine.levelFromCode(store.getActiveThermalLevel())
+        txtThermalLevelValue.text = level.label.substringBefore(" •")
+        txtThermalLevelValue.setTextColor(
+            ContextCompat.getColor(
+                this,
+                when (level) {
+                    ThermalActionLevel.LEVEL_3_EMERGENCY -> R.color.accent_hot
+                    ThermalActionLevel.LEVEL_2_REDUCE,
+                    ThermalActionLevel.LEVEL_1_CONTENTION -> R.color.accent_warm
+                    ThermalActionLevel.COOL -> R.color.accent_cool
+                }
+            )
+        )
 
         val currentAnim = DeviceTelemetry.readCurrentAnimationScale(this)
         val formattedAnim = OptimizerEngine.formatScale(currentAnim)
@@ -331,18 +432,183 @@ class MainActivity : AppCompatActivity() {
         txtHomeProtectedSummary.text = "$protectedCount app(s) na lista de proteção"
 
         val currentText = snap.currentMa?.let { "${it} mA" } ?: "Não informado pelo aparelho"
+        val swapLine = if (snap.swapTotalMb > 0L) {
+            "Swap/ZRAM: ${DeviceTelemetry.formatMb(snap.swapUsedMb)} / ${DeviceTelemetry.formatMb(snap.swapTotalMb)} (${snap.swapUsedPercent}%)"
+        } else {
+            "Swap/ZRAM: não reportado"
+        }
+        val psiLine = snap.psiSomeAvg10?.let {
+            String.format(Locale("pt", "BR"), "\nPressão de memória (PSI avg10): %.2f%%", it)
+        } ?: ""
+
         txtHealthDetails.text = buildString {
             appendLine("Temperatura da bateria: ${DeviceTelemetry.formatTemp(snap.batteryTempC)} (${DeviceTelemetry.thermalLabel(snap.batteryTempC)})")
+            appendLine("Tendência térmica: ${SystemDiagnostics.formatSlope(slope)}")
             appendLine("Nível e origem: ${snap.batteryLevel}% • ${snap.chargeSource}")
             appendLine("Saúde reportada: ${snap.batteryHealth} • ${snap.batteryTech}")
             appendLine("Tensão: ${String.format(Locale("pt", "BR"), "%.2f V", snap.batteryVoltageV)}")
             appendLine("Corrente instantânea: $currentText")
             appendLine("Memória RAM: ${DeviceTelemetry.formatBytesCompact(snap.ramUsedBytes)} / ${DeviceTelemetry.formatBytesCompact(snap.ramTotalBytes)}")
-            append("Armazenamento: ${DeviceTelemetry.formatBytesCompact(snap.storageFreeBytes)} livres (${100 - snap.storageUsedPercent}%)")
+            appendLine(swapLine)
+            append("Armazenamento: ${DeviceTelemetry.formatBytesCompact(snap.storageFreeBytes)} livres (${100 - snap.storageUsedPercent}%)$psiLine")
         }
+
+        refreshRollbackBanner()
 
         if (tabHealth.visibility == View.VISIBLE) {
             chartTemp.setSamples(store.getTempSamples())
+        }
+    }
+
+    private fun refreshRollbackBanner() {
+        val containedCount = store.getContainmentStates().size
+        val hasThermalRollback = store.getThermalRollback() != null
+        if (containedCount == 0 && !hasThermalRollback) {
+            cardRollbackBanner.visibility = View.GONE
+            return
+        }
+        val parts = mutableListOf<String>()
+        if (containedCount > 0) parts.add("$containedCount app(s) contido(s)")
+        if (hasThermalRollback) parts.add("alívio térmico ativo")
+        txtRollbackInfo.text = parts.joinToString(" • ")
+        cardRollbackBanner.visibility = View.VISIBLE
+    }
+
+    private fun refreshVillainsAsync() {
+        if (ShizukuBridge.getStatus(this) != TurboStatus.READY) {
+            txtVillainsEmpty.visibility = View.VISIBLE
+            txtVillainsEmpty.text = "Conecte o Modo Turbo (Shizuku) para medir CPU% e RAM real de cada app."
+            layoutVillainsList.removeAllViews()
+            return
+        }
+        lastVillainRefreshMs = System.currentTimeMillis()
+        executor.execute {
+            val metrics = engine.fetchProcessMetrics()
+                .filter { !it.isProtected }
+                .take(4)
+            mainHandler.post { renderVillains(metrics) }
+        }
+    }
+
+    private fun renderVillains(metrics: List<ProcessMetric>) {
+        layoutVillainsList.removeAllViews()
+        if (metrics.isEmpty()) {
+            txtVillainsEmpty.visibility = View.VISIBLE
+            txtVillainsEmpty.text = "Nenhum app pesado fora da proteção detectado agora."
+            return
+        }
+        txtVillainsEmpty.visibility = View.GONE
+        val density = resources.displayMetrics.density
+        metrics.forEach { metric ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, (6 * density).toInt(), 0, (6 * density).toInt())
+            }
+
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val title = TextView(this).apply {
+                text = metric.label
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                textSize = 13f
+                maxLines = 1
+            }
+            val sub = TextView(this).apply {
+                text = String.format(
+                    Locale("pt", "BR"),
+                    "CPU %.1f%% • %.0f MB RAM%s",
+                    metric.cpuPercent,
+                    metric.rssMb,
+                    if (metric.isContained) " • Contido" else ""
+                )
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (metric.isContained) R.color.accent_warm else R.color.text_secondary
+                    )
+                )
+                textSize = 11f
+            }
+            textCol.addView(title)
+            textCol.addView(sub)
+
+            val btn = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle
+            ).apply {
+                text = if (metric.isContained) "Restaurar" else "Conter"
+                textSize = 11f
+                minWidth = 0
+                insetTop = 0
+                insetBottom = 0
+                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (32 * density).toInt()
+                )
+                setOnClickListener {
+                    executor.execute {
+                        val ok = if (metric.isContained) {
+                            engine.restoreSingleApp(metric.packageName)
+                        } else {
+                            engine.containSingleApp(metric.packageName, suspendAlso = false)
+                        }
+                        mainHandler.post {
+                            Toast.makeText(
+                                this@MainActivity,
+                                when {
+                                    ok && metric.isContained -> "${metric.label} restaurado."
+                                    ok -> "${metric.label} contido em 2º plano."
+                                    else -> "Falha ao alterar ${metric.label}."
+                                },
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            refreshRollbackBanner()
+                            refreshVillainsAsync()
+                            loadAppsAsync()
+                        }
+                    }
+                }
+            }
+
+            row.addView(textCol)
+            row.addView(btn)
+            layoutVillainsList.addView(row)
+        }
+    }
+
+    private fun refreshAdvancedDiagnosticsAsync() {
+        if (ShizukuBridge.getStatus(this) != TurboStatus.READY) {
+            txtAdvancedDiagnostics.text = "Ative o Modo Turbo (Shizuku) para ler zonas térmicas, throttling e wakelocks ativos."
+            return
+        }
+        executor.execute {
+            val diag = engine.fetchThermalDiagnostics()
+            mainHandler.post {
+                if (diag == null) {
+                    txtAdvancedDiagnostics.text = "Não foi possível ler os diagnósticos avançados agora."
+                    return@post
+                }
+                txtAdvancedDiagnostics.text = buildString {
+                    appendLine("Throttling térmico: ${diag.throttlingLabel} (nível ${diag.throttlingLevel})")
+                    if (diag.zones.isNotEmpty()) {
+                        appendLine()
+                        appendLine("Zonas térmicas mais quentes:")
+                        diag.zones.forEach { z ->
+                            appendLine("• ${z.type} (${z.name}): ${DeviceTelemetry.formatTemp(z.tempC)}")
+                        }
+                    }
+                    appendLine()
+                    appendLine("Wakelocks ativos reportados: ${diag.activeWakelocksCount}")
+                    if (diag.wakelockHighlights.isNotEmpty()) {
+                        diag.wakelockHighlights.forEach { wl -> appendLine("• $wl") }
+                    }
+                }.trim()
+            }
         }
     }
 
@@ -352,9 +618,9 @@ class MainActivity : AppCompatActivity() {
             TurboStatus.READY -> {
                 setDotColor(R.color.accent_cool)
                 txtTurboTitle.text = "Modo Turbo ativo"
-                txtTurboSubtitle.text = "Cache global, apps em 2º plano, fluidez e ART liberados."
+                txtTurboSubtitle.text = "Raio-X real, contenção persistente, térmico 3 níveis e ART liberados."
                 txtTurboAction.text = "OK"
-                txtSettingsShizukuStatus.text = "Status: conectado e pronto para otimização real em 1 clique."
+                txtSettingsShizukuStatus.text = "Status: conectado e pronto para otimização inteligente."
                 btnShizukuAction.text = "Reconectar"
             }
             TurboStatus.CONNECTING -> {
@@ -398,26 +664,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleShizukuAction() {
         when (ShizukuBridge.getStatus(this)) {
-            TurboStatus.READY -> {
-                Toast.makeText(this, "Modo Turbo ativo e pronto.", Toast.LENGTH_SHORT).show()
-            }
-            TurboStatus.CONNECTING -> {
-                ShizukuBridge.ensureServiceBound(this)
-            }
-            TurboStatus.PERMISSION_NEEDED -> {
-                ShizukuBridge.requestPermission(this)
-            }
+            TurboStatus.READY -> Toast.makeText(this, "Modo Turbo ativo e pronto.", Toast.LENGTH_SHORT).show()
+            TurboStatus.CONNECTING -> ShizukuBridge.ensureServiceBound(this)
+            TurboStatus.PERMISSION_NEEDED -> ShizukuBridge.requestPermission(this)
             TurboStatus.NOT_RUNNING -> {
                 val launch = packageManager.getLaunchIntentForPackage(ShizukuBridge.SHIZUKU_PACKAGE)
-                if (launch != null) {
-                    openIntentSafe(launch)
-                } else {
-                    showTurboGuideDialog()
-                }
+                if (launch != null) openIntentSafe(launch) else showTurboGuideDialog()
             }
-            TurboStatus.NOT_INSTALLED -> {
-                showTurboGuideDialog()
-            }
+            TurboStatus.NOT_INSTALLED -> showTurboGuideDialog()
         }
     }
 
@@ -431,7 +685,7 @@ class MainActivity : AppCompatActivity() {
             4. Abra o Shizuku → Pareamento → digite o código mostrado na tela → Iniciar.
             5. Volte ao Fôlego e toque em 'Autorizar'.
 
-            Depois disso você destrava limpeza global de cache, pausa real de apps em segundo plano, fluidez 0.5x/0x e compilador ART em 1 clique.
+            Depois disso você destrava Raio-X real de CPU/RAM, contenção persistente, alívio térmico automático e compilador ART em 1 clique.
         """.trimIndent()
 
         MaterialAlertDialogBuilder(this)
@@ -475,6 +729,7 @@ class MainActivity : AppCompatActivity() {
                 txtBoostProgress.text = "Concluído: ${DeviceTelemetry.formatTemp(report.tempAfterC)}"
                 refreshTelemetry()
                 refreshHistoryAndChart()
+                refreshVillainsAsync()
                 loadAppsAsync()
                 showReportDialog(report)
             }
@@ -495,6 +750,33 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Otimizar aplicativos (ART)")
             .setMessage("Isso pede ao próprio compilador nativo do Android para otimizar o código dos apps instalados. Pode levar de 1 a 3 minutos e deixa a abertura dos apps mais ágil.")
             .setPositiveButton("Executar agora") { _, _ -> runAction("dexopt") }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun confirmAndRestoreAll() {
+        if (ShizukuBridge.getStatus(this) != TurboStatus.READY) {
+            Toast.makeText(this, "Conecte o Modo Turbo (Shizuku) para restaurar os ajustes.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Restaurar tudo?")
+            .setMessage("Isso devolve todos os apps contidos ao comportamento normal e restaura brilho, energia e taxa de atualização salvos antes do alívio térmico.")
+            .setPositiveButton("Restaurar") { _, _ ->
+                executor.execute {
+                    val (restoredApps, restoredThermal) = engine.restoreAllAppsAndThermal()
+                    mainHandler.post {
+                        val msg = buildString {
+                            append("$restoredApps app(s) restaurado(s)")
+                            if (restoredThermal) append(" • ajustes térmicos restaurados")
+                        }
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        refreshTelemetry()
+                        refreshVillainsAsync()
+                        loadAppsAsync()
+                    }
+                }
+            }
             .setNegativeButton("Cancelar", null)
             .show()
     }
@@ -523,15 +805,12 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             val ok = engine.applyAnimationScale(scale)
             mainHandler.post {
-                if (ok) {
-                    Toast.makeText(
-                        this,
-                        "Animações ajustadas para ${OptimizerEngine.formatScale(scale)}.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    Toast.makeText(this, "Não foi possível alterar as animações agora.", Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(
+                    this,
+                    if (ok) "Animações ajustadas para ${OptimizerEngine.formatScale(scale)}."
+                    else "Não foi possível alterar as animações agora.",
+                    Toast.LENGTH_SHORT
+                ).show()
                 refreshTelemetry()
             }
         }
@@ -550,6 +829,7 @@ class MainActivity : AppCompatActivity() {
         txtPrefAlert.text = "Alertar ao passar de: ${threshold.toInt()} °C"
         updatingSwitch = true
         switchMonitor.isChecked = store.isMonitorEnabled()
+        switchAutoThermal.isChecked = store.isAutoThermalEnabled()
         updatingSwitch = false
     }
 
@@ -576,8 +856,11 @@ class MainActivity : AppCompatActivity() {
             if (report.freedRamMb > 0L) appendLine("• Memória livre variou: +${report.freedRamMb} MB")
             if (report.freedStorageMb > 0L) appendLine("• Armazenamento livre variou: +${report.freedStorageMb} MB")
             appendLine("• Temperatura: ${DeviceTelemetry.formatTemp(report.tempBeforeC)} → ${DeviceTelemetry.formatTemp(report.tempAfterC)}")
-            if (report.stoppedApps.isNotEmpty()) {
+            if (report.containedApps.isNotEmpty()) {
                 appendLine()
+                appendLine("Contidos: ${report.containedApps.joinToString(", ")}")
+            }
+            if (report.stoppedApps.isNotEmpty()) {
                 append("Pausados: ${report.stoppedApps.take(10).joinToString(", ")}")
                 if (report.stoppedApps.size > 10) append(" (+${report.stoppedApps.size - 10})")
             }
@@ -593,13 +876,25 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             val protectedSet = ProtectedApps.getOrInitProtected(this, store)
             val runningSet = engine.getRunningUserPackages()
-            val list = DeviceTelemetry.getInstalledUserApps(this, protectedSet, runningSet)
+            val metricsMap = engine.fetchProcessMetrics().associateBy { it.packageName }
+            val containedSet = engine.containment.getContainedPackageNames()
+            val suspendedSet = engine.fetchSuspendedPackages()
+            val list = DeviceTelemetry.getInstalledUserApps(
+                context = this,
+                protectedSet = protectedSet,
+                runningSet = runningSet,
+                metricsMap = metricsMap,
+                containedSet = containedSet,
+                suspendedSet = suspendedSet
+            )
             mainHandler.post {
                 allApps = list
                 val runningCount = list.count { it.isRunning }
                 val protectedCount = list.count { it.isProtected }
+                val containedCount = list.count { it.isContained || it.isSuspended }
                 txtAppsSubtitle.text = "${list.size} app(s) • $protectedCount protegido(s)" +
-                    if (runningCount > 0) " • $runningCount ativo(s)" else ""
+                    (if (runningCount > 0) " • $runningCount ativo(s)" else "") +
+                    if (containedCount > 0) " • $containedCount contido(s)" else ""
                 applyAppsFilter()
             }
         }
@@ -610,6 +905,7 @@ class MainActivity : AppCompatActivity() {
             AppFilter.ALL -> allApps
             AppFilter.PROTECTED -> allApps.filter { it.isProtected }
             AppFilter.RUNNING -> allApps.filter { it.isRunning }
+            AppFilter.CONTAINED -> allApps.filter { it.isContained || it.isSuspended }
         }
         appsAdapter.submitList(filtered)
     }
@@ -631,6 +927,40 @@ class MainActivity : AppCompatActivity() {
         refreshTelemetry()
     }
 
+    private fun toggleAppContainment(entry: AppEntry) {
+        if (ShizukuBridge.getStatus(this) != TurboStatus.READY) {
+            Toast.makeText(
+                this,
+                "Ative o Modo Turbo (Shizuku) para conter ou restaurar apps em segundo plano.",
+                Toast.LENGTH_LONG
+            ).show()
+            showTurboGuideDialog()
+            return
+        }
+        val restoring = entry.isContained || entry.isSuspended
+        executor.execute {
+            val ok = if (restoring) {
+                engine.restoreSingleApp(entry.packageName)
+            } else {
+                engine.containSingleApp(entry.packageName, suspendAlso = false)
+            }
+            mainHandler.post {
+                Toast.makeText(
+                    this,
+                    when {
+                        ok && restoring -> "${entry.label} restaurado ao normal."
+                        ok -> "${entry.label} contido em 2º plano (reversível)."
+                        else -> "Não foi possível alterar ${entry.label}."
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshRollbackBanner()
+                refreshVillainsAsync()
+                loadAppsAsync()
+            }
+        }
+    }
+
     private fun stopSingleApp(entry: AppEntry) {
         if (ShizukuBridge.getStatus(this) == TurboStatus.READY) {
             executor.execute {
@@ -642,6 +972,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                     loadAppsAsync()
+                    refreshVillainsAsync()
                 }
             }
         } else {
@@ -669,5 +1000,5 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private enum class AppFilter { ALL, PROTECTED, RUNNING }
+    private enum class AppFilter { ALL, PROTECTED, RUNNING, CONTAINED }
 }

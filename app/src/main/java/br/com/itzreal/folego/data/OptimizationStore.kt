@@ -41,6 +41,14 @@ class OptimizationStore(context: Context) {
         prefs.edit().putBoolean(KEY_MONITOR_ENABLED, enabled).apply()
     }
 
+    fun isAutoThermalEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AUTO_THERMAL, true)
+    }
+
+    fun setAutoThermalEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_THERMAL, enabled).apply()
+    }
+
     fun getLastAlertTimestamp(): Long {
         return prefs.getLong(KEY_LAST_ALERT_MS, 0L)
     }
@@ -49,10 +57,115 @@ class OptimizationStore(context: Context) {
         prefs.edit().putLong(KEY_LAST_ALERT_MS, ts).apply()
     }
 
+    fun getCoolSinceTimestamp(): Long {
+        return prefs.getLong(KEY_COOL_SINCE_MS, 0L)
+    }
+
+    fun setCoolSinceTimestamp(ts: Long) {
+        prefs.edit().putLong(KEY_COOL_SINCE_MS, ts).apply()
+    }
+
+    fun getActiveThermalLevel(): Int {
+        return prefs.getInt(KEY_THERMAL_LEVEL, 0)
+    }
+
+    fun setActiveThermalLevel(level: Int) {
+        prefs.edit().putInt(KEY_THERMAL_LEVEL, level).apply()
+    }
+
+    fun saveThermalRollback(snapshot: ThermalRollbackSnapshot?) {
+        if (snapshot == null) {
+            prefs.edit().remove(KEY_THERMAL_ROLLBACK).apply()
+            return
+        }
+        val obj = JSONObject()
+            .put("lvl", snapshot.activeLevel)
+            .put("br", snapshot.savedBrightness)
+            .put("brm", snapshot.savedBrightnessMode)
+            .put("lp", snapshot.savedLowPower)
+            .put("rr", snapshot.savedRefreshRate.toDouble())
+            .put("ts", snapshot.savedAtMs)
+        prefs.edit().putString(KEY_THERMAL_ROLLBACK, obj.toString()).apply()
+    }
+
+    fun getThermalRollback(): ThermalRollbackSnapshot? {
+        val raw = prefs.getString(KEY_THERMAL_ROLLBACK, null) ?: return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            ThermalRollbackSnapshot(
+                activeLevel = obj.optInt("lvl", 0),
+                savedBrightness = obj.optInt("br", -1),
+                savedBrightnessMode = obj.optInt("brm", -1),
+                savedLowPower = obj.optBoolean("lp", false),
+                savedRefreshRate = obj.optDouble("rr", -1.0).toFloat(),
+                savedAtMs = obj.optLong("ts", 0L)
+            )
+        }.getOrNull()
+    }
+
+    fun getContainmentStates(): Map<String, ContainmentState> {
+        val raw = prefs.getString(KEY_CONTAINMENTS, null) ?: return emptyMap()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildMap {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val pkg = obj.optString("pkg")
+                    if (pkg.isBlank()) continue
+                    put(
+                        pkg,
+                        ContainmentState(
+                            packageName = pkg,
+                            previousBucket = obj.optString("pb", "active"),
+                            previousBgOp = obj.optString("pbg", "allow"),
+                            wasSuspended = obj.optBoolean("ws", false),
+                            isSuspendedNow = obj.optBoolean("sn", false),
+                            appliedAtMs = obj.optLong("ts", 0L),
+                            reason = obj.optString("rs", "")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveContainmentState(state: ContainmentState) {
+        val map = getContainmentStates().toMutableMap()
+        map[state.packageName] = state
+        writeContainmentMap(map)
+    }
+
+    fun removeContainmentState(packageName: String) {
+        val map = getContainmentStates().toMutableMap()
+        if (map.remove(packageName) != null) {
+            writeContainmentMap(map)
+        }
+    }
+
+    fun clearContainmentStates() {
+        prefs.edit().remove(KEY_CONTAINMENTS).apply()
+    }
+
+    private fun writeContainmentMap(map: Map<String, ContainmentState>) {
+        val arr = JSONArray()
+        map.values.forEach { st ->
+            arr.put(
+                JSONObject()
+                    .put("pkg", st.packageName)
+                    .put("pb", st.previousBucket)
+                    .put("pbg", st.previousBgOp)
+                    .put("ws", st.wasSuspended)
+                    .put("sn", st.isSuspendedNow)
+                    .put("ts", st.appliedAtMs)
+                    .put("rs", st.reason)
+            )
+        }
+        prefs.edit().putString(KEY_CONTAINMENTS, arr.toString()).apply()
+    }
+
     fun appendTempSample(sample: TempSample) {
         val current = getTempSamples().toMutableList()
         val last = current.lastOrNull()
-        // Avoid duplicating readings closer than 15s unless temperature changed meaningfully
         if (last != null && sample.timestampMs - last.timestampMs < 15_000L &&
             kotlin.math.abs(sample.tempC - last.tempC) < 0.2f
         ) {
@@ -157,7 +270,12 @@ class OptimizationStore(context: Context) {
         private const val KEY_ANIM_SCALE = "anim_scale"
         private const val KEY_ALERT_THRESHOLD = "alert_threshold_c"
         private const val KEY_MONITOR_ENABLED = "monitor_enabled"
+        private const val KEY_AUTO_THERMAL = "auto_thermal_enabled"
         private const val KEY_LAST_ALERT_MS = "last_alert_ms"
+        private const val KEY_COOL_SINCE_MS = "cool_since_ms"
+        private const val KEY_THERMAL_LEVEL = "active_thermal_level"
+        private const val KEY_THERMAL_ROLLBACK = "thermal_rollback_snapshot"
+        private const val KEY_CONTAINMENTS = "containment_states"
         private const val KEY_TEMP_SAMPLES = "temp_samples"
         private const val KEY_HISTORY = "optimization_history"
         private const val MAX_TEMP_SAMPLES = 72
