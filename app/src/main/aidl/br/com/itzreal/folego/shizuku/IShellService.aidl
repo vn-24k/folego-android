@@ -1,7 +1,7 @@
 package br.com.itzreal.folego.shizuku;
 
 interface IShellService {
-    void destroy() = 16777115;
+    void destroy() = 16777114;
 
     boolean trimCaches();
     boolean forceStopPackage(String packageName);
