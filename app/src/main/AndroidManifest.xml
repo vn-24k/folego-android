@@ -53,10 +53,12 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- Shizuku starts this Binder stub with UserServiceArgs and its context constructor. -->
         <service
             android:name=".core.FolegoShellService"
             android:exported="true"
-            android:process=":shell" />
+            android:process=":shell"
+            tools:ignore="Instantiatable" />
 
         <service
             android:name=".service.ThermalMonitorService"
