@@ -13,25 +13,33 @@ class ContainmentManager(
     private val store: OptimizationStore
 ) {
 
+    private companion object { val lock = Any() }
+
     fun containPackage(
         packageName: String,
         suspendAlso: Boolean = false,
         reason: String = "Contenção manual"
-    ): Boolean {
+    ): Boolean = synchronized(lock) {
         val protectedSet = ProtectedApps.getOrInitProtected(context, store)
         if (ProtectedApps.isProtected(packageName, protectedSet)) return false
 
         val service = ShizukuBridge.awaitService(context, timeoutMs = 1600L) ?: return false
 
         val existing = store.getContainmentStates()[packageName]
+        if (existing != null && (!suspendAlso || existing.isSuspendedNow)) return false
         val prevBucket = existing?.previousBucket ?: runCatching {
             normalizeBucket(service.getStandbyBucket(packageName))
-        }.getOrDefault("active")
+        }.getOrNull() ?: return false
         val prevBgOp = existing?.previousBgOp ?: runCatching {
-            val raw = service.getRunAnyInBackground(packageName)
-            if (raw.isBlank() || raw == "default") "allow" else raw
-        }.getOrDefault("allow")
-        val wasSuspended = existing?.wasSuspended ?: false
+            service.getRunAnyInBackground(packageName)
+        }.getOrNull()?.takeIf { it in setOf("default", "allow", "ignore") } ?: return false
+        val wasSuspended = existing?.wasSuspended ?: if (suspendAlso) {
+            runCatching { context.packageManager.isPackageSuspended(packageName) }.getOrNull() ?: return false
+        } else false
+        if (wasSuspended) return false
+        val original = ContainmentState(packageName, prevBucket, prevBgOp, wasSuspended,
+            false, System.currentTimeMillis(), existing?.reason ?: reason)
+        store.saveContainmentState(original)
 
         val bucketOk = runCatching { service.setStandbyBucket(packageName, "restricted") }.getOrDefault(false)
         val bgOk = runCatching { service.setRunAnyInBackground(packageName, "ignore") }.getOrDefault(false)
@@ -42,65 +50,33 @@ class ContainmentManager(
         }
 
         if (bucketOk || bgOk || suspendOk) {
-            store.saveContainmentState(
-                ContainmentState(
-                    packageName = packageName,
-                    previousBucket = prevBucket,
-                    previousBgOp = prevBgOp,
-                    wasSuspended = wasSuspended,
-                    isSuspendedNow = suspendOk,
-                    appliedAtMs = System.currentTimeMillis(),
-                    reason = reason
-                )
-            )
+            val suspensionApplied = suspendAlso && suspendOk
+            store.saveContainmentState(original.copy(isSuspendedNow = suspensionApplied))
             return true
         }
+        // A lost Binder reply can leave a change applied. Keep the original for retry.
         return false
     }
 
-    fun restorePackage(packageName: String): Boolean {
+    fun restorePackage(packageName: String): Boolean = synchronized(lock) {
+        val saved = store.getContainmentStates()[packageName] ?: return false
         val service = ShizukuBridge.awaitService(context, timeoutMs = 1600L) ?: return false
-        val saved = store.getContainmentStates()[packageName]
-
-        val targetBucket = saved?.previousBucket ?: "active"
-        val targetBgOp = saved?.previousBgOp ?: "allow"
-        val shouldUnsuspend = saved?.let { it.isSuspendedNow && !it.wasSuspended } ?: true
-
-        val bOk = runCatching { service.setStandbyBucket(packageName, targetBucket) }.getOrDefault(false)
-        val bgOk = runCatching { service.setRunAnyInBackground(packageName, targetBgOp) }.getOrDefault(false)
-        val uOk = if (shouldUnsuspend) {
+        val bucket = runCatching { service.setStandbyBucket(packageName, saved.previousBucket) }.getOrDefault(false)
+        val background = runCatching { service.setRunAnyInBackground(packageName, saved.previousBgOp) }.getOrDefault(false)
+        val suspension = !saved.isSuspendedNow || saved.wasSuspended ||
             runCatching { service.setPackageSuspended(packageName, false) }.getOrDefault(false)
-        } else true
-
-        if (bOk || bgOk || uOk) {
-            store.removeContainmentState(packageName)
-            return true
-        }
-        return false
+        val restored = bucket && background && suspension
+        if (restored) store.removeContainmentState(packageName)
+        restored
     }
 
-    fun restoreAll(): Int {
-        val saved = store.getContainmentStates().values.toList()
-        if (saved.isEmpty()) return 0
-        val service = ShizukuBridge.awaitService(context, timeoutMs = 1800L) ?: return 0
-        var restored = 0
-        for (st in saved) {
-            val bOk = runCatching { service.setStandbyBucket(st.packageName, st.previousBucket) }.getOrDefault(false)
-            val bgOk = runCatching { service.setRunAnyInBackground(st.packageName, st.previousBgOp) }.getOrDefault(false)
-            val uOk = if (st.isSuspendedNow && !st.wasSuspended) {
-                runCatching { service.setPackageSuspended(st.packageName, false) }.getOrDefault(false)
-            } else true
-            if (bOk || bgOk || uOk) {
-                store.removeContainmentState(st.packageName)
-                restored++
-            }
-        }
-        return restored
+    fun restoreAll(): Int = synchronized(lock) {
+        getContainedPackageNames().count { restorePackage(it) }
     }
 
     fun getContainedPackageNames(): Set<String> = store.getContainmentStates().keys
 
-    private fun normalizeBucket(raw: String): String {
+    private fun normalizeBucket(raw: String): String? {
         val trimmed = raw.trim().lowercase()
         return when (trimmed) {
             "10", "active" -> "active"
@@ -108,7 +84,7 @@ class ContainmentManager(
             "30", "frequent" -> "frequent"
             "40", "rare" -> "rare"
             "45", "restricted" -> "restricted"
-            else -> "active"
+            else -> null
         }
     }
 }

@@ -43,16 +43,18 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:letterSpacing="-0.035"
                             android:text="Fôlego"
                             android:textColor="@color/text_primary"
-                            android:textSize="26sp"
+                            android:textSize="30sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Alívio térmico e fluidez real em 1 toque"
+                            android:text="Temperatura e desempenho"
                             android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
@@ -134,10 +136,44 @@
                     android:paddingVertical="18dp"
                     android:paddingHorizontal="14dp">
 
-                    <br.com.itzreal.folego.ui.ThermalGaugeView
-                        android:id="@+id/gaugeThermal"
-                        android:layout_width="196dp"
-                        android:layout_height="196dp" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <br.com.itzreal.folego.ui.ThermalGaugeView
+                            android:id="@+id/gaugeThermal"
+                            android:layout_width="0dp"
+                            android:layout_weight="0.46"
+                            android:layout_height="148dp"
+                            android:importantForAccessibility="yes" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_weight="0.54"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="12dp"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/insightTitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:textSize="19sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/accent_cool" />
+
+                            <TextView
+                                android:id="@+id/insightDetail"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:lineSpacingExtra="2dp"
+                                android:textSize="13sp"
+                                android:textColor="@color/text_primary" />
+                        </LinearLayout>
+                    </LinearLayout>
 
                     <!-- 3 Métricas Reais -->
                     <LinearLayout
@@ -254,7 +290,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Swap / ZRAM"
                                 android:textColor="@color/text_secondary"
-                                android:textSize="10sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -278,7 +314,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Tendência"
                                 android:textColor="@color/text_secondary"
-                                android:textSize="10sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -302,7 +338,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Motor térmico"
                                 android:textColor="@color/text_secondary"
-                                android:textSize="10sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
@@ -313,7 +349,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="58dp"
                     android:layout_marginTop="16dp"
-                    android:text="DAR FÔLEGO AGORA"
+                    android:text="Dar fôlego agora"
                     android:textColor="@color/text_on_accent"
                     android:textSize="15sp"
                     android:textStyle="bold"
@@ -326,7 +362,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:gravity="center"
-                    android:text="Analisa vilões reais, contém fundo abusivo e limpa cache."
+                    android:text="Analisa o uso em segundo plano e libera cache."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -365,6 +401,99 @@
                         android:textSize="11sp" />
                 </LinearLayout>
 
+                <!-- Modos (Grid 2x2) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Modos"
+                        android:textColor="@color/text_primary"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtActiveProfileLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Ativo: Dia a Dia"
+                        android:textColor="@color/accent_cool"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileDaily"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="56dp"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="Dia a Dia"
+                        android:textSize="12sp"
+                        app:cornerRadius="14dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileGame"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="56dp"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="Jogo / Foco"
+                        android:textSize="12sp"
+                        app:cornerRadius="14dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileCool"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="56dp"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="Frio / Carga"
+                        android:textSize="12sp"
+                        app:cornerRadius="14dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileRescue"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="56dp"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="Resgate RAM"
+                        android:textSize="12sp"
+                        app:cornerRadius="14dp" />
+                </LinearLayout>
+
                 <!-- Card Raio-X de Vilões -->
                 <LinearLayout
                     android:id="@+id/cardVillains"
@@ -385,7 +514,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Raio-X de vilões"
+                            android:text="Consumo por app"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -423,7 +552,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
                     android:layout_marginBottom="10dp"
-                    android:text="Ações de 1 toque"
+                    android:text="Ações rápidas"
                     android:textColor="@color/text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -455,7 +584,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="Reduz brilho, pausa carga e resfria"
+                            android:text="Reduz o brilho e o consumo de energia"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -609,6 +738,24 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
+            <EditText
+                android:id="@+id/appSearch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:minHeight="50dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp"
+                android:background="@drawable/bg_card"
+                android:hint="Buscar por nome ou pacote"
+                android:imeOptions="actionSearch"
+                android:inputType="textFilter"
+                android:singleLine="true"
+                android:importantForAutofill="no"
+                android:textSize="15sp"
+                android:textColorHint="@color/text_secondary"
+                android:textColor="@color/text_primary" />
+
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -624,7 +771,8 @@
                         android:id="@+id/btnFilterAll"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:text="Todos"
                         android:textSize="12sp" />
 
@@ -632,7 +780,8 @@
                         android:id="@+id/btnFilterProtected"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:layout_marginStart="8dp"
                         android:text="Protegidos"
                         android:textSize="12sp" />
@@ -641,7 +790,8 @@
                         android:id="@+id/btnFilterRunning"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:layout_marginStart="8dp"
                         android:text="Ativos"
                         android:textSize="12sp" />
@@ -650,12 +800,34 @@
                         android:id="@+id/btnFilterContained"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:layout_marginStart="8dp"
                         android:text="Contidos"
                         android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnFilterFavorites"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:layout_marginStart="8dp"
+                        android:text="Favoritos"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </HorizontalScrollView>
+
+            <TextView
+                android:id="@+id/appsEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:padding="24dp"
+                android:text="Nenhum app encontrado. Tente outro filtro ou limpe a busca."
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp"
+                android:visibility="gone" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvApps"
@@ -1016,7 +1188,8 @@
                             android:id="@+id/btnAnim0"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
                             android:text="0x"
@@ -1026,7 +1199,8 @@
                             android:id="@+id/btnAnim05"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginHorizontal="4dp"
                             android:layout_weight="1"
                             android:text="0.5x"
@@ -1036,7 +1210,8 @@
                             android:id="@+id/btnAnim1"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
                             android:text="1.0x"
@@ -1062,7 +1237,8 @@
                             android:id="@+id/btnAlert39"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
                             android:text="39°C"
@@ -1072,7 +1248,8 @@
                             android:id="@+id/btnAlert41"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginHorizontal="4dp"
                             android:layout_weight="1"
                             android:text="41°C"
@@ -1082,7 +1259,8 @@
                             android:id="@+id/btnAlert43"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
                             android:text="43°C"
@@ -1090,10 +1268,83 @@
                     </LinearLayout>
 
                     <TextView
+                        android:id="@+id/txtPrefGameHz"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
-                        android:text="Dica: puxe a barra de notificações do Android, toque em editar e adicione o botão 'Fôlego' para otimizar de qualquer tela."
+                        android:text="Taxa da tela no Modo Jogo: 90 Hz"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnGameHzAuto"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="2dp"
+                            android:text="Auto"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnGameHz60"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="2dp"
+                            android:text="60Hz"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnGameHz90"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="2dp"
+                            android:text="90Hz"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnGameHz120"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="2dp"
+                            android:text="120Hz"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txtArtPendingSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="Otimização ART seletiva: verificando..."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Adicione Fôlego e Modo Frio aos atalhos rápidos do Android para acessá-los em qualquer tela."
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -1109,8 +1360,8 @@
         android:layout_height="wrap_content"
         android:background="@color/bg_surface"
         app:itemActiveIndicatorStyle="@null"
-        app:itemIconTint="@color/accent_cool"
-        app:itemTextColor="@color/text_primary"
+        app:itemIconTint="@color/nav_item"
+        app:itemTextColor="@color/nav_item"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
 

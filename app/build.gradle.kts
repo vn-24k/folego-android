@@ -11,8 +11,24 @@ android {
         applicationId = "br.com.itzreal.folego"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
+    }
+
+    val releaseStorePath = providers.environmentVariable("FOLEGO_KEYSTORE_PATH")
+    val releaseStorePassword = providers.environmentVariable("FOLEGO_KEYSTORE_PASSWORD")
+    val releaseKeyPassword = providers.environmentVariable("FOLEGO_KEY_PASSWORD")
+    val releaseKeyAlias = providers.environmentVariable("FOLEGO_KEY_ALIAS")
+    signingConfigs {
+        create("distribution") {
+            if (releaseStorePath.isPresent && releaseStorePassword.isPresent &&
+                releaseKeyPassword.isPresent && releaseKeyAlias.isPresent) {
+                storeFile = file(releaseStorePath.get())
+                storePassword = releaseStorePassword.get()
+                keyPassword = releaseKeyPassword.get()
+                keyAlias = releaseKeyAlias.get()
+            }
+        }
     }
 
     buildFeatures {
@@ -26,7 +42,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("distribution")
         }
     }
 
@@ -41,6 +57,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")

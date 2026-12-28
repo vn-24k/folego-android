@@ -156,12 +156,13 @@ class FolegoShellService : IShellService.Stub {
     override fun setLowPowerMode(enabled: Boolean): Boolean {
         val flag = if (enabled) "1" else "0"
         val r1 = exec(arrayOf("cmd", "power", "set-mode", flag)).exitCode == 0
-        if (r1) return true
-        return exec(arrayOf("settings", "put", "global", "low_power", flag)).exitCode == 0
+        if (!r1 && exec(arrayOf("settings", "put", "global", "low_power", flag)).exitCode != 0) return false
+        return isLowPowerMode() == enabled
     }
 
     override fun isLowPowerMode(): Boolean {
         val out = exec(arrayOf("settings", "get", "global", "low_power")).stdout.trim()
+        check(out == "0" || out == "1" || out == "null") { "Economia de energia indisponível" }
         return out == "1"
     }
 
@@ -253,13 +254,14 @@ class FolegoShellService : IShellService.Stub {
 
     override fun setScreenBrightness(value0to255: Int): Boolean {
         val clamped = value0to255.coerceIn(15, 255).toString()
-        exec(arrayOf("settings", "put", "system", "screen_brightness_mode", "0"))
-        return exec(arrayOf("settings", "put", "system", "screen_brightness", clamped)).exitCode == 0
+        if (exec(arrayOf("settings", "put", "system", "screen_brightness_mode", "0")).exitCode != 0) return false
+        return exec(arrayOf("settings", "put", "system", "screen_brightness", clamped)).exitCode == 0 &&
+            getScreenBrightnessMode() == 0 && getScreenBrightness() == clamped.toInt()
     }
 
     override fun getScreenBrightness(): Int {
         val out = exec(arrayOf("settings", "get", "system", "screen_brightness")).stdout.trim()
-        return out.toIntOrNull()?.coerceIn(0, 255) ?: -1
+        return out.toIntOrNull() ?: -1
     }
 
     override fun getScreenBrightnessMode(): Int {
@@ -268,26 +270,25 @@ class FolegoShellService : IShellService.Stub {
     }
 
     override fun restoreScreenBrightness(mode: Int, value0to255: Int): Boolean {
-        var ok = true
-        if (mode == 0 || mode == 1) {
-            ok = exec(arrayOf("settings", "put", "system", "screen_brightness_mode", mode.toString())).exitCode == 0
-        }
-        if (value0to255 in 1..255) {
-            ok = ok && exec(
-                arrayOf("settings", "put", "system", "screen_brightness", value0to255.toString())
-            ).exitCode == 0
-        }
-        return ok
+        if (mode !in 0..1 || value0to255 !in 0..255) return false
+        val valueOk = exec(arrayOf("settings", "put", "system", "screen_brightness", value0to255.toString())).exitCode == 0
+        val modeOk = exec(arrayOf("settings", "put", "system", "screen_brightness_mode", mode.toString())).exitCode == 0
+        return valueOk && modeOk && getScreenBrightnessMode() == mode &&
+            (mode == 1 || getScreenBrightness() == value0to255)
     }
 
     override fun setPeakRefreshRate(hz: Float): Boolean {
-        val safe = if (hz <= 0f) "0" else String.format(Locale.US, "%.1f", hz.coerceIn(30f, 165f))
-        return exec(arrayOf("settings", "put", "system", "peak_refresh_rate", safe)).exitCode == 0
+        if (!hz.isFinite() || hz < 0f) return false
+        val command = if (hz == 0f) arrayOf("settings", "delete", "system", "peak_refresh_rate")
+            else arrayOf("settings", "put", "system", "peak_refresh_rate", hz.toString())
+        return exec(command).exitCode == 0 && getPeakRefreshRate() == hz
     }
 
     override fun getPeakRefreshRate(): Float {
-        val out = exec(arrayOf("settings", "get", "system", "peak_refresh_rate")).stdout.trim()
-        return out.toFloatOrNull() ?: -1f
+        val result = exec(arrayOf("settings", "get", "system", "peak_refresh_rate"))
+        if (result.exitCode != 0) return -1f
+        val out = result.stdout.trim()
+        return if (out == "null") 0f else out.toFloatOrNull() ?: -1f
     }
 
     override fun setStandbyBucket(packageName: String?, bucket: String?): Boolean {

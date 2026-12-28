@@ -145,7 +145,9 @@ object DeviceTelemetry {
         runningSet: Set<String>,
         metricsMap: Map<String, ProcessMetric> = emptyMap(),
         containedSet: Set<String> = emptySet(),
-        suspendedSet: Set<String> = emptySet()
+        suspendedSet: Set<String> = emptySet(),
+        favoritesSet: Set<String> = emptySet(),
+        pendingArtSet: Set<String> = emptySet()
     ): List<AppEntry> {
         val pm = context.packageManager
         val usageMap = getRecentUsageMinutesMap(context)
@@ -177,11 +179,14 @@ object DeviceTelemetry {
                     cpuPercent = metric?.cpuPercent ?: 0f,
                     rssMb = metric?.rssMb ?: 0f,
                     isContained = info.packageName in containedSet,
-                    isSuspended = info.packageName in suspendedSet
+                    isSuspended = info.packageName in suspendedSet,
+                    isFavorite = info.packageName in favoritesSet,
+                    needsArtCompile = info.packageName in pendingArtSet
                 )
             }
             .sortedWith(
-                compareByDescending<AppEntry> { it.cpuPercent * 12f + it.rssMb }
+                compareByDescending<AppEntry> { it.isFavorite }
+                    .thenByDescending { it.cpuPercent * 12f + it.rssMb }
                     .thenByDescending { it.isRunning }
                     .thenByDescending { it.recentForegroundMinutes }
                     .thenBy { it.label.lowercase(Locale.getDefault()) }
@@ -220,6 +225,7 @@ object DeviceTelemetry {
     }
 
     fun thermalLabel(tempC: Float): String = when {
+        tempC <= 0f -> "Sem dado"
         tempC >= 42.0f -> "Crítico"
         tempC >= 40.0f -> "Quente"
         tempC >= 38.0f -> "Aquecendo"

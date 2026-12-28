@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Fôlego</string>
     <string name="tile_label">Fôlego</string>
+    <string name="tile_cool_label">Modo Frio</string>
     <string name="nav_home">Início</string>
     <string name="nav_apps">Apps</string>
     <string name="nav_health">Saúde</string>

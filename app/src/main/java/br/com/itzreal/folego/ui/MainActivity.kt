@@ -13,6 +13,10 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
+import androidx.core.widget.doAfterTextChanged
+import br.com.itzreal.folego.core.ArtOptimizer
+import br.com.itzreal.folego.data.AppProfile
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -107,6 +111,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtPrefAnim: TextView
     private lateinit var txtPrefAlert: TextView
 
+    private val insight by lazy { HomeInsight(this) }
+    private val profiles = mapOf(
+        R.id.btnProfileDaily to AppProfile.DAILY, R.id.btnProfileGame to AppProfile.GAME,
+        R.id.btnProfileCool to AppProfile.COOL_CHARGE, R.id.btnProfileRescue to AppProfile.RESCUE
+    )
+    private val gameRates = mapOf(
+        R.id.btnGameHzAuto to 0f, R.id.btnGameHz60 to 60f,
+        R.id.btnGameHz90 to 90f, R.id.btnGameHz120 to 120f
+    )
+    private val filters = mapOf(
+        R.id.btnFilterAll to AppFilter.ALL, R.id.btnFilterProtected to AppFilter.PROTECTED,
+        R.id.btnFilterRunning to AppFilter.RUNNING, R.id.btnFilterContained to AppFilter.CONTAINED,
+        R.id.btnFilterFavorites to AppFilter.FAVORITES
+    )
+    @Volatile private var loadGeneration = 0
     private var isBusy = false
     private var updatingSwitch = false
     private var lastVillainRefreshMs = 0L
@@ -221,9 +240,14 @@ class MainActivity : AppCompatActivity() {
         val rvApps = findViewById<RecyclerView>(R.id.rvApps)
         rvApps.layoutManager = LinearLayoutManager(this)
         appsAdapter = AppsAdapter(
+            onToggleFavorite = { toggleFavorite(it) },
             onToggleProtect = { toggleAppProtection(it) },
             onToggleContain = { toggleAppContainment(it) },
-            onStopApp = { stopSingleApp(it) }
+            onStopApp = { app ->
+                confirmImpact("Encerrar ${app.label}?", "Você pode perder alterações não salvas e deixar de receber notificações até abrir o app novamente.") {
+                    stopSingleApp(app)
+                }
+            }
         )
         rvApps.adapter = appsAdapter
 
@@ -275,7 +299,28 @@ class MainActivity : AppCompatActivity() {
             bottomNav.selectedItemId = R.id.nav_apps
         }
 
-        btnMainBoost.setOnClickListener { runAction("full") }
+        btnMainBoost.setOnClickListener {
+            confirmImpact("Dar fôlego agora?", "A otimização pode encerrar apps com alto consumo, limitar atividades em segundo plano, limpar cache e ajustar animações. Salve seu trabalho antes de continuar.") { runAction("full") }
+        }
+        profiles.forEach { (id, profile) ->
+            findViewById<View>(id).setOnClickListener {
+                if (isBusy) return@setOnClickListener
+                if (ShizukuBridge.getStatus(this) != TurboStatus.READY) {
+                    showTurboGuideDialog()
+                } else if (profile == AppProfile.RESCUE) {
+                    confirmImpact("Resgatar memória?", "Até 10 apps com alto consumo podem ser encerrados. Salve seu trabalho antes de continuar. O perfil atual será mantido.") {
+                        runAction("profile", profile)
+                    }
+                } else runAction("profile", profile)
+            }
+        }
+        gameRates.forEach { (id, rate) ->
+            findViewById<View>(id).setOnClickListener {
+                store.setPreferredGameRefreshRate(rate)
+                refreshPreferencesUi()
+                Toast.makeText(this, "Preferência salva para a próxima ativação de Jogo / Foco.", Toast.LENGTH_SHORT).show()
+            }
+        }
         findViewById<View>(R.id.btnQuickCool).setOnClickListener { runAction("cool") }
         findViewById<View>(R.id.btnQuickCache).setOnClickListener { runAction("cache") }
         findViewById<View>(R.id.btnQuickDexopt).setOnClickListener { confirmAndRunDexopt() }
@@ -284,22 +329,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnQuickRestoreAll).setOnClickListener { confirmAndRestoreAll() }
         findViewById<View>(R.id.btnRestoreAll).setOnClickListener { confirmAndRestoreAll() }
 
-        findViewById<View>(R.id.btnFilterAll).setOnClickListener {
-            currentFilter = AppFilter.ALL
-            applyAppsFilter()
+        filters.forEach { (id, filter) ->
+            findViewById<View>(id).setOnClickListener {
+                currentFilter = filter
+                applyAppsFilter()
+            }
         }
-        findViewById<View>(R.id.btnFilterProtected).setOnClickListener {
-            currentFilter = AppFilter.PROTECTED
-            applyAppsFilter()
-        }
-        findViewById<View>(R.id.btnFilterRunning).setOnClickListener {
-            currentFilter = AppFilter.RUNNING
-            applyAppsFilter()
-        }
-        findViewById<View>(R.id.btnFilterContained).setOnClickListener {
-            currentFilter = AppFilter.CONTAINED
-            applyAppsFilter()
-        }
+        findViewById<EditText>(R.id.appSearch).doAfterTextChanged { applyAppsFilter() }
 
         findViewById<View>(R.id.btnClearHistory).setOnClickListener {
             store.clearHistory()
@@ -377,6 +413,8 @@ class MainActivity : AppCompatActivity() {
         store.appendTempSample(TempSample(snap.timestampMs, snap.batteryTempC))
         val slope = SystemDiagnostics.computeTempSlopeCPerMin(store.getTempSamples())
 
+        insight.render(snap)
+        refreshProfileUi()
         gaugeThermal.setTemperature(snap.batteryTempC)
         txtChargeBadge.text = if (snap.isCharging) "⚡ ${snap.batteryLevel}%" else "${snap.batteryLevel}%"
         txtRamValue.text = "${snap.ramUsedPercent}%"
@@ -463,12 +501,14 @@ class MainActivity : AppCompatActivity() {
     private fun refreshRollbackBanner() {
         val containedCount = store.getContainmentStates().size
         val hasThermalRollback = store.getThermalRollback() != null
-        if (containedCount == 0 && !hasThermalRollback) {
+        val hasProfile = store.getProfileRollback() != null
+        if (containedCount == 0 && !hasThermalRollback && !hasProfile) {
             cardRollbackBanner.visibility = View.GONE
             return
         }
         val parts = mutableListOf<String>()
         if (containedCount > 0) parts.add("$containedCount app(s) contido(s)")
+        if (hasProfile) parts.add("ajustes de perfil salvos")
         if (hasThermalRollback) parts.add("alívio térmico ativo")
         txtRollbackInfo.text = parts.joinToString(" • ")
         cardRollbackBanner.visibility = View.VISIBLE
@@ -481,6 +521,7 @@ class MainActivity : AppCompatActivity() {
             layoutVillainsList.removeAllViews()
             return
         }
+        if (isBusy) return
         lastVillainRefreshMs = System.currentTimeMillis()
         executor.execute {
             val metrics = engine.fetchProcessMetrics()
@@ -551,6 +592,7 @@ class MainActivity : AppCompatActivity() {
                     (32 * density).toInt()
                 )
                 setOnClickListener {
+                    if (isBusy) return@setOnClickListener
                     executor.execute {
                         val ok = if (metric.isContained) {
                             engine.restoreSingleApp(metric.packageName)
@@ -706,32 +748,68 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun runAction(type: String) {
+    private fun highlight(id: Int, selected: Boolean) {
+        findViewById<MaterialButton>(id).apply {
+            isSelected = selected
+            backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(
+                this@MainActivity, if (selected) R.color.accent_cool else R.color.bg_surface))
+            setTextColor(ContextCompat.getColor(this@MainActivity,
+                if (selected) R.color.text_on_accent else R.color.text_primary))
+        }
+    }
+
+    private fun refreshProfileUi() {
+        val active = store.getActiveProfile()
+        val pending = active == AppProfile.DAILY && store.getProfileRollback() != null
+        findViewById<TextView>(R.id.txtActiveProfileLabel).text =
+            if (pending) "Restauração pendente" else "Ativo • ${active.label}"
+        findViewById<MaterialButton>(R.id.btnProfileDaily).text =
+            if (active == AppProfile.DAILY && !pending) "Dia a Dia" else "Voltar ao Dia a Dia"
+        profiles.forEach { (id, profile) ->
+            highlight(id, profile == active && !pending)
+            findViewById<View>(id).isEnabled = !isBusy
+        }
+    }
+
+    private fun confirmImpact(title: String, detail: String, execute: () -> Unit) {
+        if (isBusy) return
+        MaterialAlertDialogBuilder(this).setTitle(title).setMessage(detail)
+            .setPositiveButton("Continuar") { _, _ -> if (!isBusy) execute() }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun runAction(type: String, profile: AppProfile? = null) {
         if (isBusy) return
         isBusy = true
+        refreshProfileUi()
         btnMainBoost.isEnabled = false
-        btnMainBoost.text = "OTIMIZANDO..."
-        txtBoostProgress.text = "Preparando ciclo de otimização..."
-
+        val originalLabel = btnMainBoost.text
+        btnMainBoost.text = "EM ANDAMENTO…"
+        txtBoostProgress.text = "Preparando…"
+        val progress: (String) -> Unit = { step ->
+            mainHandler.post { if (!isDestroyed && isBusy) txtBoostProgress.text = step }
+        }
         executor.execute {
-            val report = when (type) {
-                "cache" -> engine.runCacheOnly()
-                "cool" -> engine.runThermalRelief()
-                "dexopt" -> engine.runDexoptOptimization()
-                else -> engine.runFullBoost { step ->
-                    mainHandler.post { txtBoostProgress.text = step }
+            val result = runCatching {
+                when (type) {
+                    "profile" -> engine.profiles.activateProfile(requireNotNull(profile), progress)
+                    "cache" -> engine.runCacheOnly()
+                    "cool" -> engine.runThermalRelief()
+                    "dexopt" -> engine.runDexoptOptimization(progress)
+                    else -> engine.runFullBoost(progress)
                 }
             }
             mainHandler.post {
+                if (isDestroyed || isFinishing) return@post
                 isBusy = false
                 btnMainBoost.isEnabled = true
-                btnMainBoost.text = "DAR FÔLEGO AGORA"
-                txtBoostProgress.text = "Concluído: ${DeviceTelemetry.formatTemp(report.tempAfterC)}"
+                btnMainBoost.text = originalLabel
+                txtBoostProgress.text = result.getOrNull()?.title ?: "Operação interrompida. Confira os ajustes salvos."
                 refreshTelemetry()
                 refreshHistoryAndChart()
                 refreshVillainsAsync()
                 loadAppsAsync()
-                showReportDialog(report)
+                result.getOrNull()?.let { showReportDialog(it) }
             }
         }
     }
@@ -748,13 +826,14 @@ class MainActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Otimizar aplicativos (ART)")
-            .setMessage("Isso pede ao próprio compilador nativo do Android para otimizar o código dos apps instalados. Pode levar de 1 a 3 minutos e deixa a abertura dos apps mais ágil.")
+            .setMessage("O Android vai compilar os apps pendentes, priorizando os favoritos. Isso pode aquecer o aparelho e consumir bateria. Acompanhe o progresso no Início.")
             .setPositiveButton("Executar agora") { _, _ -> runAction("dexopt") }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
     private fun confirmAndRestoreAll() {
+        if (isBusy) return
         if (ShizukuBridge.getStatus(this) != TurboStatus.READY) {
             Toast.makeText(this, "Conecte o Modo Turbo (Shizuku) para restaurar os ajustes.", Toast.LENGTH_SHORT).show()
             return
@@ -763,12 +842,22 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Restaurar tudo?")
             .setMessage("Isso devolve todos os apps contidos ao comportamento normal e restaura brilho, energia e taxa de atualização salvos antes do alívio térmico.")
             .setPositiveButton("Restaurar") { _, _ ->
+                if (isBusy) return@setPositiveButton
+                isBusy = true
+                btnMainBoost.isEnabled = false
+                refreshProfileUi()
                 executor.execute {
-                    val (restoredApps, restoredThermal) = engine.restoreAllAppsAndThermal()
+                    val (restoredApps, restoredThermal) = runCatching { engine.restoreAllAppsAndThermal() }.getOrDefault(0 to false)
+                    val pending = store.getThermalRollback() != null || store.getProfileRollback() != null ||
+                        store.getContainmentStates().isNotEmpty()
                     mainHandler.post {
+                        if (isDestroyed || isFinishing) return@post
+                        isBusy = false
+                        btnMainBoost.isEnabled = true
                         val msg = buildString {
                             append("$restoredApps app(s) restaurado(s)")
-                            if (restoredThermal) append(" • ajustes térmicos restaurados")
+                            if (pending) append(" • restauração pendente. Reconecte o Shizuku e tente novamente.")
+                            else if (restoredThermal) append(" • ajustes restaurados")
                         }
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                         refreshTelemetry()
@@ -823,6 +912,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshPreferencesUi() {
+        val hz = store.getPreferredGameRefreshRate()
+        gameRates.forEach { (id, rate) -> highlight(id, rate == hz) }
+        val rateLabel = if (hz == 0f) "Automática" else "${hz.toInt()} Hz"
+        findViewById<TextView>(R.id.txtPrefGameHz).text = "Jogo / Foco • $rateLabel"
         val prefAnim = store.getPreferredAnimationScale()
         val threshold = store.getThermalAlertThresholdC()
         txtPrefAnim.text = "Fluidez preferida no botão principal: ${OptimizerEngine.formatScale(prefAnim)}"
@@ -850,7 +943,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showReportDialog(report: OptimizationReport) {
         val body = buildString {
-            appendLine(if (report.usedTurbo) "Modo Turbo aplicado." else "Executado no modo padrão.")
+            appendLine(if (report.usedTurbo) "Shizuku conectado" else "Sem conexão com o Shizuku")
             appendLine()
             report.steps.forEach { appendLine("• $it") }
             if (report.freedRamMb > 0L) appendLine("• Memória livre variou: +${report.freedRamMb} MB")
@@ -873,7 +966,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadAppsAsync() {
+        val generation = ++loadGeneration
         executor.execute {
+            if (generation != loadGeneration) return@execute
+            val favorites = store.getFavoritePackages()
+            val pending = engine.art.getPendingPackageSet()
             val protectedSet = ProtectedApps.getOrInitProtected(this, store)
             val runningSet = engine.getRunningUserPackages()
             val metricsMap = engine.fetchProcessMetrics().associateBy { it.packageName }
@@ -885,9 +982,14 @@ class MainActivity : AppCompatActivity() {
                 runningSet = runningSet,
                 metricsMap = metricsMap,
                 containedSet = containedSet,
-                suspendedSet = suspendedSet
+                suspendedSet = suspendedSet,
+                favoritesSet = favorites,
+                pendingArtSet = pending
             )
             mainHandler.post {
+                if (isDestroyed || generation != loadGeneration) return@post
+                findViewById<TextView>(R.id.txtArtPendingSummary).text =
+                    "${pending.size} pendentes de compilação • ${favorites.size}/${ArtOptimizer.MAX_FAVORITES} favoritos"
                 allApps = list
                 val runningCount = list.count { it.isRunning }
                 val protectedCount = list.count { it.isProtected }
@@ -901,16 +1003,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyAppsFilter() {
+        val query = findViewById<EditText>(R.id.appSearch).text.toString().trim()
+        filters.forEach { (id, filter) -> highlight(id, currentFilter == filter) }
         val filtered = when (currentFilter) {
+            AppFilter.FAVORITES -> allApps.filter { it.isFavorite }
             AppFilter.ALL -> allApps
             AppFilter.PROTECTED -> allApps.filter { it.isProtected }
             AppFilter.RUNNING -> allApps.filter { it.isRunning }
-            AppFilter.CONTAINED -> allApps.filter { it.isContained || it.isSuspended }
+            AppFilter.CONTAINED -> allApps.filter { it.isContained }
+        }.filter { query.isEmpty() || it.label.contains(query, true) || it.packageName.contains(query, true) }
+        findViewById<TextView>(R.id.appsEmpty).apply {
+            visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+            text = when {
+                query.isNotEmpty() -> "Nenhum resultado neste filtro."
+                currentFilter == AppFilter.FAVORITES -> "Marque uma estrela em Todos para adicionar favoritos."
+                else -> "Nenhum aplicativo neste filtro."
+            }
         }
         appsAdapter.submitList(filtered)
     }
 
+    private fun toggleFavorite(entry: AppEntry) {
+        if (isBusy) return
+        val favorites = store.getFavoritePackages().toMutableSet()
+        if (!favorites.remove(entry.packageName)) {
+            if (favorites.size >= ArtOptimizer.MAX_FAVORITES) {
+                Toast.makeText(this, "Remova um favorito antes de adicionar outro.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            favorites.add(entry.packageName)
+        }
+        store.setFavoritePackages(favorites)
+        allApps = allApps.map { it.copy(isFavorite = it.packageName in favorites) }
+        applyAppsFilter()
+        loadAppsAsync()
+    }
+
     private fun toggleAppProtection(entry: AppEntry) {
+        if (isBusy) return
         val protectedSet = ProtectedApps.getOrInitProtected(this, store)
         val nowProtected = if (entry.packageName in protectedSet) {
             protectedSet.remove(entry.packageName)
@@ -937,7 +1067,8 @@ class MainActivity : AppCompatActivity() {
             showTurboGuideDialog()
             return
         }
-        val restoring = entry.isContained || entry.isSuspended
+        if (isBusy || (entry.isSuspended && !entry.isContained)) return
+        val restoring = entry.isContained
         executor.execute {
             val ok = if (restoring) {
                 engine.restoreSingleApp(entry.packageName)
@@ -1000,5 +1131,5 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private enum class AppFilter { ALL, PROTECTED, RUNNING, CONTAINED }
+    private enum class AppFilter { ALL, PROTECTED, RUNNING, CONTAINED, FAVORITES }
 }

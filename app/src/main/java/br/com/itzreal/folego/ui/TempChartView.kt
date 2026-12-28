@@ -45,14 +45,18 @@ class TempChartView @JvmOverloads constructor(
 
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(context, R.color.text_secondary)
-        textSize = 28f
+        textSize = 11f * resources.displayMetrics.scaledDensity
     }
 
     private val linePath = Path()
     private val fillPath = Path()
 
     fun setSamples(items: List<TempSample>) {
-        samples = items.takeLast(36)
+        samples = items.filter { it.tempC.isFinite() && it.tempC > 0f }.takeLast(36).sortedBy { it.timestampMs }
+        contentDescription = if (samples.size < 2) "Aguardando leituras de temperatura" else {
+            String.format(Locale("pt", "BR"), "Bateria de %.1f a %.1f graus. Última leitura %.1f graus.",
+                samples.minOf { it.tempC }, samples.maxOf { it.tempC }, samples.last().tempC)
+        }
         invalidate()
     }
 
@@ -62,17 +66,17 @@ class TempChartView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val padLeft = 88f
+        val padLeft = labelPaint.measureText("100°C") + 16f
         val padRight = 28f
-        val padTop = 26f
-        val padBottom = 26f
+        val padTop = labelPaint.textSize
+        val padBottom = labelPaint.textSize * 1.8f
         val chartW = (w - padLeft - padRight).coerceAtLeast(10f)
         val chartH = (h - padTop - padBottom).coerceAtLeast(10f)
 
         if (samples.size < 2) {
             labelPaint.textAlign = Paint.Align.CENTER
             canvas.drawText(
-                "Coletando leituras reais de temperatura...",
+                "Aguardando leituras…",
                 w / 2f,
                 h / 2f + 10f,
                 labelPaint
@@ -127,8 +131,14 @@ class TempChartView @JvmOverloads constructor(
         var lastX = padLeft
         var lastY = padTop + chartH
 
+        val start = samples.first().timestampMs
+        val duration = (samples.last().timestampMs - start).coerceAtLeast(1L)
+        val time = java.text.SimpleDateFormat("HH:mm:ss", Locale("pt", "BR"))
+        canvas.drawText(time.format(java.util.Date(start)), padLeft, h - 4f, labelPaint)
+        labelPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(time.format(java.util.Date(samples.last().timestampMs)), w - padRight, h - 4f, labelPaint)
         samples.forEachIndexed { idx, sample ->
-            val x = padLeft + (chartW * idx) / (samples.size - 1).toFloat()
+            val x = padLeft + chartW * ((sample.timestampMs - start).toFloat() / duration)
             val norm = ((sample.tempC - minT) / range).coerceIn(0f, 1f)
             val y = padTop + chartH * (1f - norm)
             if (idx == 0) {

@@ -10,6 +10,8 @@ object ProtectedApps {
     // Pacotes que nunca podem ser encerrados em nenhum cenário.
     val HARD_SAFETY_BLOCKLIST: Set<String> = setOf(
         "android",
+        "com.termux",
+        "com.termux.api",
         "br.com.itzreal.folego",
         "moe.shizuku.privileged.api",
         "com.android.systemui",

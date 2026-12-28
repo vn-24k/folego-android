@@ -116,6 +116,27 @@ data class ThermalRollbackSnapshot(
     val savedAtMs: Long
 )
 
+data class ProfileRollbackSnapshot(
+    val profileId: String,
+    val savedBrightness: Int,
+    val savedBrightnessMode: Int,
+    val savedLowPower: Boolean,
+    val savedRefreshRate: Float,
+    val savedAtMs: Long
+)
+
+enum class AppProfile(val id: String, val label: String, val subtitle: String) {
+    DAILY("daily", "Dia a Dia", "Equilíbrio e fluidez"),
+    GAME("game", "Jogo / Foco", "Desempenho máximo"),
+    COOL_CHARGE("cool_charge", "Frio / Carga", "Baixo calor e carga"),
+    RESCUE("rescue", "Resgate RAM", "Alívio de Swap/ZRAM");
+
+    companion object {
+        fun fromId(id: String?): AppProfile =
+            values().firstOrNull { it.id == id } ?: DAILY
+    }
+}
+
 enum class ThermalActionLevel(val code: Int, val label: String) {
     COOL(0, "Normal"),
     LEVEL_1_CONTENTION(1, "Nível 1 • Contenção"),
@@ -132,7 +153,9 @@ data class AppEntry(
     val cpuPercent: Float = 0f,
     val rssMb: Float = 0f,
     val isContained: Boolean = false,
-    val isSuspended: Boolean = false
+    val isSuspended: Boolean = false,
+    val isFavorite: Boolean = false,
+    val needsArtCompile: Boolean = false
 )
 
 enum class TurboStatus {

@@ -63,7 +63,10 @@ class ThermalGaugeView @JvmOverloads constructor(
         tempC = tempCelsius
         statusText = DeviceTelemetry.thermalLabel(tempCelsius)
         // Escala visual honesta entre 22 °C e 48 °C
-        progress = ((tempCelsius - 22f) / 26f).coerceIn(0.08f, 1f)
+        progress = ((tempCelsius - 22f) / 26f).coerceIn(0f, 1f)
+        contentDescription = if (tempCelsius > 0f) {
+            "Bateria, ${DeviceTelemetry.formatTemp(tempCelsius)}, $statusText"
+        } else "Temperatura da bateria indisponível"
         val colorRes = when {
             tempCelsius >= 40f -> R.color.accent_hot
             tempCelsius >= 36f -> R.color.accent_warm
@@ -84,7 +87,7 @@ class ThermalGaugeView @JvmOverloads constructor(
         super.onDraw(canvas)
         val size = minOf(width, height).toFloat()
         if (size <= 0f) return
-        val stroke = size * 0.075f
+        val stroke = size * 0.048f
         val pad = stroke * 0.9f
         val cx = width / 2f
         val cy = height / 2f
@@ -93,15 +96,25 @@ class ThermalGaugeView @JvmOverloads constructor(
         trackPaint.strokeWidth = stroke
         arcPaint.strokeWidth = stroke
 
-        canvas.drawCircle(cx, cy, radius * 0.80f, innerGlowPaint)
+        canvas.drawCircle(cx, cy, radius * 0.83f, innerGlowPaint)
+        trackPaint.strokeWidth = size * 0.009f
+        canvas.save()
+        canvas.rotate(135f, cx, cy)
+        for (tick in 0..26) {
+            val length = if (tick % 5 == 0) 0.085f else 0.045f
+            canvas.drawLine(cx + radius * 0.91f, cy, cx + radius * (0.91f - length), cy, trackPaint)
+            canvas.rotate(270f / 26f, cx, cy)
+        }
+        canvas.restore()
+        trackPaint.strokeWidth = stroke
 
         arcBounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
         canvas.drawArc(arcBounds, 135f, 270f, false, trackPaint)
         canvas.drawArc(arcBounds, 135f, 270f * progress, false, arcPaint)
 
         valuePaint.textSize = size * 0.21f
-        unitPaint.textSize = size * 0.075f
-        labelPaint.textSize = size * 0.082f
+        unitPaint.textSize = size * 0.09f
+        labelPaint.textSize = size * 0.088f
 
         val tempStr = if (tempC > 0f) {
             String.format(Locale("pt", "BR"), "%.1f°", tempC)
@@ -109,7 +122,7 @@ class ThermalGaugeView @JvmOverloads constructor(
             "--"
         }
         canvas.drawText(tempStr, cx, cy + valuePaint.textSize * 0.14f, valuePaint)
-        canvas.drawText("Bateria", cx, cy - valuePaint.textSize * 0.86f, unitPaint)
+        canvas.drawText("Bateria · °C", cx, cy - valuePaint.textSize * 0.86f, unitPaint)
         canvas.drawText(statusText.uppercase(Locale("pt", "BR")), cx, cy + valuePaint.textSize * 0.68f, labelPaint)
     }
 }

@@ -13,6 +13,7 @@ import com.google.android.material.button.MaterialButton
 import java.util.Locale
 
 class AppsAdapter(
+    private val onToggleFavorite: (AppEntry) -> Unit,
     private val onToggleProtect: (AppEntry) -> Unit,
     private val onToggleContain: (AppEntry) -> Unit,
     private val onStopApp: (AppEntry) -> Unit
@@ -41,6 +42,7 @@ class AppsAdapter(
         private val name: TextView = itemView.findViewById(R.id.txtAppName)
         private val meta: TextView = itemView.findViewById(R.id.txtAppMeta)
         private val badge: TextView = itemView.findViewById(R.id.txtAppBadge)
+        private val btnFav: MaterialButton = itemView.findViewById(R.id.btnToggleFavorite)
         private val btnProtect: MaterialButton = itemView.findViewById(R.id.btnToggleProtect)
         private val btnContain: MaterialButton = itemView.findViewById(R.id.btnContainApp)
         private val btnStop: MaterialButton = itemView.findViewById(R.id.btnStopApp)
@@ -70,6 +72,9 @@ class AppsAdapter(
             if (entry.recentForegroundMinutes > 0L) {
                 statusParts.add("${entry.recentForegroundMinutes} min")
             }
+            if (entry.needsArtCompile) {
+                statusParts.add("ART pendente")
+            }
             if (statusParts.isEmpty()) statusParts.add(entry.packageName)
             meta.text = statusParts.joinToString(" • ")
 
@@ -84,8 +89,27 @@ class AppsAdapter(
                     badge.text = "Contido"
                     badge.setTextColor(ContextCompat.getColor(ctx, R.color.accent_warm))
                 }
+                entry.isFavorite -> {
+                    badge.visibility = View.VISIBLE
+                    badge.text = "Favorito"
+                    badge.setTextColor(ContextCompat.getColor(ctx, R.color.accent_cool))
+                }
                 else -> badge.visibility = View.GONE
             }
+
+            btnFav.text = if (entry.isFavorite) "★ Favorito" else "☆ Favoritar"
+            btnFav.contentDescription = if (entry.isFavorite) "Remover ${entry.label} dos favoritos" else "Adicionar ${entry.label} aos favoritos"
+            btnFav.setTextColor(
+                ContextCompat.getColor(
+                    ctx,
+                    if (entry.isFavorite) R.color.accent_cool else R.color.text_secondary
+                )
+            )
+            btnFav.strokeColor = ContextCompat.getColorStateList(
+                ctx,
+                if (entry.isFavorite) R.color.accent_cool else R.color.bg_border
+            )
+            btnFav.setOnClickListener { onToggleFavorite(entry) }
 
             btnProtect.text = if (entry.isProtected) "Protegido" else "Proteger"
             btnProtect.setTextColor(
@@ -100,8 +124,8 @@ class AppsAdapter(
             )
             btnProtect.setOnClickListener { onToggleProtect(entry) }
 
-            val isRestorable = entry.isContained || entry.isSuspended
-            btnContain.isEnabled = !entry.isProtected || isRestorable
+            val isRestorable = entry.isContained
+            btnContain.isEnabled = (!entry.isProtected && !entry.isSuspended) || isRestorable
             btnContain.alpha = if (btnContain.isEnabled) 1.0f else 0.4f
             btnContain.text = if (isRestorable) "Restaurar" else "Conter"
             btnContain.setTextColor(

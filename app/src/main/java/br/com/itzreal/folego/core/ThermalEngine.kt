@@ -22,7 +22,7 @@ class ThermalEngine(
 ) {
     private val containment = ContainmentManager(context, store)
 
-    fun evaluate(snapshot: DeviceSnapshot, slopeCPerMin: Float): ThermalEvaluationResult {
+    fun evaluate(snapshot: DeviceSnapshot, slopeCPerMin: Float): ThermalEvaluationResult = synchronized(DeviceAdjustmentLock) {
         if (!store.isAutoThermalEnabled()) {
             return ThermalEvaluationResult(ThermalActionLevel.COOL, null)
         }
@@ -30,6 +30,7 @@ class ThermalEngine(
         val now = System.currentTimeMillis()
         val temp = snapshot.batteryTempC
         val currentLevelCode = store.getActiveThermalLevel()
+        if (!temp.isFinite() || temp <= 0f) return ThermalEvaluationResult(levelFromCode(currentLevelCode), null)
 
         val targetLevel = when {
             temp >= TEMP_LEVEL_3 -> ThermalActionLevel.LEVEL_3_EMERGENCY
@@ -54,8 +55,8 @@ class ThermalEngine(
             if (now - coolSince >= COOL_HYSTERESIS_MS) {
                 val restored = restoreThermalAdjustments()
                 return ThermalEvaluationResult(
-                    ThermalActionLevel.COOL,
-                    if (restored) "Temperatura normalizada — ajustes restaurados." else null,
+                    if (restored) ThermalActionLevel.COOL else levelFromCode(currentLevelCode),
+                    if (restored) "Temperatura normalizada — ajustes restaurados." else "Restauração pendente. Verifique o Shizuku.",
                     restored = restored
                 )
             }
@@ -80,7 +81,9 @@ class ThermalEngine(
                 }
             }
             ThermalActionLevel.LEVEL_2_REDUCE -> {
-                ensureRollbackSnapshotSaved(service, targetLevel.code)
+                if (!ensureRollbackSnapshotSaved(service, targetLevel.code)) {
+                    return ThermalEvaluationResult(targetLevel, "Ajustes indisponíveis. Verifique o Shizuku.")
+                }
                 val contained = containTopVillains(service, limit = 5, stopHeavy = true, reason = "Térmico Nível 2")
                 if (contained > 0) actionNotes.add("$contained vilão(ões) contido(s)/pausado(s).")
                 if (runCatching { service.setLowPowerMode(true) }.getOrDefault(false)) {
@@ -94,11 +97,15 @@ class ThermalEngine(
                 }
             }
             ThermalActionLevel.LEVEL_3_EMERGENCY -> {
-                ensureRollbackSnapshotSaved(service, targetLevel.code)
+                if (!ensureRollbackSnapshotSaved(service, targetLevel.code)) {
+                    return ThermalEvaluationResult(targetLevel, "Ajustes indisponíveis. Verifique o Shizuku.")
+                }
                 val contained = containTopVillains(service, limit = 8, stopHeavy = true, reason = "Térmico Crítico")
                 if (contained > 0) actionNotes.add("$contained app(s) pausados.")
                 runCatching { service.setLowPowerMode(true) }
-                runCatching { service.setScreenBrightness(BRIGHTNESS_LEVEL_3) }
+                if (runCatching { service.getScreenBrightness() }.getOrDefault(-1) > BRIGHTNESS_LEVEL_3) {
+                    runCatching { service.setScreenBrightness(BRIGHTNESS_LEVEL_3) }
+                }
                 val rr = runCatching { service.getPeakRefreshRate() }.getOrDefault(-1f)
                 if (rr <= 0f || rr > 60.5f) {
                     if (runCatching { service.setPeakRefreshRate(60f) }.getOrDefault(false)) {
@@ -121,55 +128,41 @@ class ThermalEngine(
         )
     }
 
-    fun restoreThermalAdjustments(): Boolean {
+    fun restoreThermalAdjustments(): Boolean = synchronized(DeviceAdjustmentLock) {
         val snap = store.getThermalRollback()
-        val service = ShizukuBridge.awaitService(context, timeoutMs = 1500L)
-        var changed = false
-
-        if (snap != null && service != null) {
-            if (snap.savedBrightness > 0 || snap.savedBrightnessMode in 0..1) {
-                if (runCatching {
-                        service.restoreScreenBrightness(snap.savedBrightnessMode, snap.savedBrightness)
-                    }.getOrDefault(false)
-                ) {
-                    changed = true
-                }
-            }
-            if (runCatching { service.setLowPowerMode(snap.savedLowPower) }.getOrDefault(false)) {
-                changed = true
-            }
-            if (snap.savedRefreshRate >= 0f) {
-                if (runCatching { service.setPeakRefreshRate(snap.savedRefreshRate) }.getOrDefault(false)) {
-                    changed = true
-                }
-            }
+        val thermalApps = store.getContainmentStates().values.filter { it.reason.startsWith("Térmico ") }
+        if (snap == null && thermalApps.isEmpty() && store.getActiveThermalLevel() == 0) return false
+        if (snap != null) {
+            val service = ShizukuBridge.awaitService(context, timeoutMs = 1500L) ?: return false
+            if (!service.restoreSettings(snap.savedBrightness, snap.savedBrightnessMode,
+                    snap.savedLowPower, snap.savedRefreshRate)) return false
         }
-
+        if (!thermalApps.map { containment.restorePackage(it.packageName) }.all { it }) return false
         store.saveThermalRollback(null)
         store.setActiveThermalLevel(0)
         store.setCoolSinceTimestamp(0L)
-        return changed || snap != null
+        true
     }
 
     private fun ensureRollbackSnapshotSaved(
         service: br.com.itzreal.folego.shizuku.IShellService,
         level: Int
-    ) {
-        if (store.getThermalRollback() != null) return
-        val br = runCatching { service.getScreenBrightness() }.getOrDefault(-1)
-        val brm = runCatching { service.getScreenBrightnessMode() }.getOrDefault(-1)
-        val lp = runCatching { service.isLowPowerMode() }.getOrDefault(false)
-        val rr = runCatching { service.getPeakRefreshRate() }.getOrDefault(-1f)
-        store.saveThermalRollback(
+    ): Boolean {
+        if (store.getThermalRollback() != null) return true
+        val snap = runCatching {
             ThermalRollbackSnapshot(
                 activeLevel = level,
-                savedBrightness = br,
-                savedBrightnessMode = brm,
-                savedLowPower = lp,
-                savedRefreshRate = rr,
+                savedBrightness = service.getScreenBrightness(),
+                savedBrightnessMode = service.getScreenBrightnessMode(),
+                savedLowPower = service.isLowPowerMode(),
+                savedRefreshRate = service.getPeakRefreshRate(),
                 savedAtMs = System.currentTimeMillis()
             )
-        )
+        }.getOrNull() ?: return false
+        if (snap.savedBrightness !in 0..255 || snap.savedBrightnessMode !in 0..1 ||
+            !snap.savedRefreshRate.isFinite() || snap.savedRefreshRate < 0f) return false
+        store.saveThermalRollback(snap)
+        return true
     }
 
     private fun containTopVillains(
@@ -178,12 +171,12 @@ class ThermalEngine(
         stopHeavy: Boolean,
         reason: String
     ): Int {
-        val protectedSet = ProtectedApps.getOrInitProtected(context, store)
+        val protectedSet = ProtectedApps.getOrInitProtected(context, store) + store.getFavoritePackages()
         val containedSet = containment.getContainedPackageNames()
         val raw = runCatching { service.getProcessMetricsCsv() }.getOrDefault("")
         val metrics = SystemDiagnostics.parseProcessMetrics(context, raw, protectedSet, containedSet)
         val targets = metrics
-            .filter { !it.isProtected && (it.cpuPercent >= 0.8f || it.rssMb >= 100f) }
+            .filter { !it.isProtected && !it.isContained && it.packageName !in protectedSet && (it.cpuPercent >= 0.8f || it.rssMb >= 100f) }
             .take(limit)
 
         var affected = 0

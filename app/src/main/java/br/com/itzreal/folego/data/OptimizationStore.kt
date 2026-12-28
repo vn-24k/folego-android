@@ -49,6 +49,88 @@ class OptimizationStore(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_THERMAL, enabled).apply()
     }
 
+    fun getFavoritePackages(): Set<String> {
+        return prefs.getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun setFavoritePackages(packages: Set<String>) {
+        prefs.edit().putStringSet(KEY_FAVORITES, packages.toSet()).apply()
+    }
+
+    fun getArtCompiledTimes(): Map<String, Long> {
+        val raw = prefs.getString(KEY_ART_TIMES, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    put(key, obj.optLong(key, 0L))
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun getSpeedCompiledPackages(): Set<String> =
+        prefs.getStringSet(KEY_ART_SPEED, emptySet())?.toSet().orEmpty()
+
+    fun saveArtCompiledTime(packageName: String, lastUpdateTime: Long, speed: Boolean = false) {
+        val speedPackages = getSpeedCompiledPackages().toMutableSet()
+        if (speed) speedPackages.add(packageName) else speedPackages.remove(packageName)
+        val map = getArtCompiledTimes().toMutableMap()
+        map[packageName] = lastUpdateTime
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(KEY_ART_TIMES, obj.toString())
+            .putStringSet(KEY_ART_SPEED, speedPackages).apply()
+    }
+
+    fun getActiveProfile(): AppProfile {
+        return AppProfile.fromId(prefs.getString(KEY_ACTIVE_PROFILE, AppProfile.DAILY.id))
+    }
+
+    fun setActiveProfile(profile: AppProfile) {
+        prefs.edit().putString(KEY_ACTIVE_PROFILE, profile.id).apply()
+    }
+
+    fun getPreferredGameRefreshRate(): Float {
+        return prefs.getFloat(KEY_GAME_REFRESH_RATE, 90.0f)
+    }
+
+    fun setPreferredGameRefreshRate(hz: Float) {
+        prefs.edit().putFloat(KEY_GAME_REFRESH_RATE, hz).apply()
+    }
+
+    fun saveProfileRollback(snapshot: ProfileRollbackSnapshot?) {
+        if (snapshot == null) {
+            prefs.edit().remove(KEY_PROFILE_ROLLBACK).commit()
+            return
+        }
+        val obj = JSONObject()
+            .put("pid", snapshot.profileId)
+            .put("br", snapshot.savedBrightness)
+            .put("brm", snapshot.savedBrightnessMode)
+            .put("lp", snapshot.savedLowPower)
+            .put("rr", snapshot.savedRefreshRate.toDouble())
+            .put("ts", snapshot.savedAtMs)
+        check(prefs.edit().putString(KEY_PROFILE_ROLLBACK, obj.toString()).commit()) { "Não foi possível salvar os ajustes para restauração." }
+    }
+
+    fun getProfileRollback(): ProfileRollbackSnapshot? {
+        val raw = prefs.getString(KEY_PROFILE_ROLLBACK, null) ?: return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            ProfileRollbackSnapshot(
+                profileId = obj.optString("pid", AppProfile.DAILY.id),
+                savedBrightness = obj.optInt("br", -1),
+                savedBrightnessMode = obj.optInt("brm", -1),
+                savedLowPower = obj.optBoolean("lp", false),
+                savedRefreshRate = obj.optDouble("rr", -1.0).toFloat(),
+                savedAtMs = obj.optLong("ts", 0L)
+            )
+        }.getOrNull()
+    }
+
     fun getLastAlertTimestamp(): Long {
         return prefs.getLong(KEY_LAST_ALERT_MS, 0L)
     }
@@ -75,7 +157,7 @@ class OptimizationStore(context: Context) {
 
     fun saveThermalRollback(snapshot: ThermalRollbackSnapshot?) {
         if (snapshot == null) {
-            prefs.edit().remove(KEY_THERMAL_ROLLBACK).apply()
+            prefs.edit().remove(KEY_THERMAL_ROLLBACK).commit()
             return
         }
         val obj = JSONObject()
@@ -85,7 +167,7 @@ class OptimizationStore(context: Context) {
             .put("lp", snapshot.savedLowPower)
             .put("rr", snapshot.savedRefreshRate.toDouble())
             .put("ts", snapshot.savedAtMs)
-        prefs.edit().putString(KEY_THERMAL_ROLLBACK, obj.toString()).apply()
+        check(prefs.edit().putString(KEY_THERMAL_ROLLBACK, obj.toString()).commit()) { "Não foi possível salvar os ajustes para restauração." }
     }
 
     fun getThermalRollback(): ThermalRollbackSnapshot? {
@@ -143,7 +225,7 @@ class OptimizationStore(context: Context) {
     }
 
     fun clearContainmentStates() {
-        prefs.edit().remove(KEY_CONTAINMENTS).apply()
+        prefs.edit().remove(KEY_CONTAINMENTS).commit()
     }
 
     private fun writeContainmentMap(map: Map<String, ContainmentState>) {
@@ -160,10 +242,11 @@ class OptimizationStore(context: Context) {
                     .put("rs", st.reason)
             )
         }
-        prefs.edit().putString(KEY_CONTAINMENTS, arr.toString()).apply()
+        check(prefs.edit().putString(KEY_CONTAINMENTS, arr.toString()).commit()) { "Não foi possível salvar os ajustes para restauração." }
     }
 
     fun appendTempSample(sample: TempSample) {
+        if (!sample.tempC.isFinite() || sample.tempC == 0f) return
         val current = getTempSamples().toMutableList()
         val last = current.lastOrNull()
         if (last != null && sample.timestampMs - last.timestampMs < 15_000L &&
@@ -194,12 +277,8 @@ class OptimizationStore(context: Context) {
             buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    add(
-                        TempSample(
-                            timestampMs = obj.optLong("t"),
-                            tempC = obj.optDouble("c", 0.0).toFloat()
-                        )
-                    )
+                    val temp = obj.optDouble("c", 0.0).toFloat()
+                    if (temp.isFinite() && temp != 0f) add(TempSample(obj.optLong("t"), temp))
                 }
             }
         }.getOrDefault(emptyList())
@@ -275,6 +354,12 @@ class OptimizationStore(context: Context) {
         private const val KEY_COOL_SINCE_MS = "cool_since_ms"
         private const val KEY_THERMAL_LEVEL = "active_thermal_level"
         private const val KEY_THERMAL_ROLLBACK = "thermal_rollback_snapshot"
+        private const val KEY_PROFILE_ROLLBACK = "profile_rollback_snapshot"
+        private const val KEY_ACTIVE_PROFILE = "active_profile_id"
+        private const val KEY_GAME_REFRESH_RATE = "game_refresh_rate"
+        private const val KEY_FAVORITES = "favorite_art_pkgs"
+        private const val KEY_ART_SPEED = "art_speed_pkgs"
+        private const val KEY_ART_TIMES = "art_compiled_times"
         private const val KEY_CONTAINMENTS = "containment_states"
         private const val KEY_TEMP_SAMPLES = "temp_samples"
         private const val KEY_HISTORY = "optimization_history"

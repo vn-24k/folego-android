@@ -4,7 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.provider.Settings
+import br.com.itzreal.folego.data.AppProfile
 import br.com.itzreal.folego.data.OptimizationRecord
 import br.com.itzreal.folego.data.OptimizationReport
 import br.com.itzreal.folego.data.OptimizationStore
@@ -17,6 +17,8 @@ class OptimizerEngine(
 ) {
     val containment = ContainmentManager(context, store)
     val thermal = ThermalEngine(context, store)
+    val art = ArtOptimizer(context, store)
+    val profiles = ProfileManager(context, store)
 
     fun runFullBoost(onProgress: (String) -> Unit = {}): OptimizationReport {
         val before = DeviceTelemetry.captureSnapshot(context)
@@ -24,7 +26,7 @@ class OptimizerEngine(
         val stoppedLabels = mutableListOf<String>()
         val containedLabels = mutableListOf<String>()
         val service = ShizukuBridge.awaitService(context, timeoutMs = 1800L)
-        val protectedSet = ProtectedApps.getOrInitProtected(context, store)
+        val protectedSet = ProtectedApps.getOrInitProtected(context, store) + store.getFavoritePackages()
         var appliedAnim: Float? = null
 
         onProgress("Analisando vilões de CPU, RAM e Swap...")
@@ -50,7 +52,6 @@ class OptimizerEngine(
 
         onProgress("Contendo vilões reais em segundo plano...")
         if (service != null) {
-            val pm = context.packageManager
             val containedSet = containment.getContainedPackageNames()
             val metricsRaw = runCatching { service.getProcessMetricsCsv() }.getOrDefault("")
             val metrics = SystemDiagnostics.parseProcessMetrics(context, metricsRaw, protectedSet, containedSet)
@@ -59,13 +60,12 @@ class OptimizerEngine(
             val heavyThresholdCpu = if (swapHigh || before.batteryTempC >= 39.0f) 0.5f else 1.5f
             val heavyThresholdRam = if (swapHigh || before.batteryTempC >= 39.0f) 90f else 130f
 
-            val targetsToContain = villains.take(5)
+            val targetsToContain = villains.filter { it.cpuPercent >= heavyThresholdCpu || it.rssMb >= heavyThresholdRam }.take(5)
             for (item in targetsToContain) {
                 if (containment.containPackage(item.packageName, suspendAlso = false, reason = "Otimização inteligente")) {
                     containedLabels.add(item.label)
                 }
-                val isHeavy = item.cpuPercent >= heavyThresholdCpu || item.rssMb >= heavyThresholdRam
-                if (isHeavy && runCatching { service.forceStopPackage(item.packageName) }.getOrDefault(false)) {
+                if (runCatching { service.forceStopPackage(item.packageName) }.getOrDefault(false)) {
                     stoppedLabels.add(item.label)
                 }
             }
@@ -177,86 +177,7 @@ class OptimizerEngine(
         return report
     }
 
-    fun runThermalRelief(): OptimizationReport {
-        val before = DeviceTelemetry.captureSnapshot(context)
-        val service = ShizukuBridge.awaitService(context, timeoutMs = 1500L)
-        val protectedSet = ProtectedApps.getOrInitProtected(context, store)
-        val stoppedLabels = mutableListOf<String>()
-        val containedLabels = mutableListOf<String>()
-        val steps = mutableListOf<String>()
-
-        if (service != null) {
-            val containedSet = containment.getContainedPackageNames()
-            val metricsRaw = runCatching { service.getProcessMetricsCsv() }.getOrDefault("")
-            val villains = SystemDiagnostics.parseProcessMetrics(context, metricsRaw, protectedSet, containedSet)
-                .filter { !it.isProtected && (it.cpuPercent >= 0.5f || it.rssMb >= 90f) }
-                .take(8)
-
-            for (item in villains) {
-                if (containment.containPackage(item.packageName, suspendAlso = false, reason = "Alívio térmico manual")) {
-                    containedLabels.add(item.label)
-                }
-                if (runCatching { service.forceStopPackage(item.packageName) }.getOrDefault(false)) {
-                    stoppedLabels.add(item.label)
-                }
-            }
-            if (containedLabels.isNotEmpty()) {
-                steps.add("${containedLabels.size} vilão(ões) contido(s) em segundo plano.")
-            }
-            if (stoppedLabels.isNotEmpty()) {
-                steps.add("${stoppedLabels.size} app(s) pesados pausados para aliviar o processador.")
-            }
-            if (runCatching { service.setLowPowerMode(true) }.getOrDefault(false)) {
-                steps.add("Economia de energia ativada para reduzir o calor gerado.")
-            }
-            if (runCatching { service.setScreenBrightness(75) }.getOrDefault(false)) {
-                steps.add("Brilho reduzido para 30% (a tela é uma das maiores fontes de calor).")
-            }
-            val rr = runCatching { service.getPeakRefreshRate() }.getOrDefault(-1f)
-            if (rr <= 0f || rr > 60.5f) {
-                if (runCatching { service.setPeakRefreshRate(60f) }.getOrDefault(false)) {
-                    steps.add("Taxa de atualização limitada a 60 Hz para poupar GPU e calor.")
-                }
-            }
-        } else if (Settings.System.canWrite(context)) {
-            runCatching {
-                Settings.System.putInt(
-                    context.contentResolver,
-                    Settings.System.SCREEN_BRIGHTNESS_MODE,
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                )
-                Settings.System.putInt(
-                    context.contentResolver,
-                    Settings.System.SCREEN_BRIGHTNESS,
-                    75
-                )
-                steps.add("Brilho reduzido para 30% para ajudar no resfriamento.")
-            }
-        } else {
-            steps.add("Ative o Modo Turbo ou a permissão de brilho para automatizar o resfriamento.")
-        }
-
-        steps.add("Deixe o aparelho em repouso por 2 a 3 minutos longe do sol e sem carregar.")
-        runCatching { Thread.sleep(500) }
-        val after = DeviceTelemetry.captureSnapshot(context)
-        val freedRamMb = ((after.ramAvailableBytes - before.ramAvailableBytes) / (1024L * 1024L))
-            .coerceAtLeast(0L)
-
-        val report = OptimizationReport(
-            title = "Alívio térmico",
-            usedTurbo = service != null,
-            steps = steps,
-            stoppedApps = stoppedLabels,
-            freedRamMb = freedRamMb,
-            freedStorageMb = 0L,
-            tempBeforeC = before.batteryTempC,
-            tempAfterC = after.batteryTempC,
-            animationScaleApplied = null,
-            containedApps = containedLabels
-        )
-        persistReport(report)
-        return report
-    }
+    fun runThermalRelief(): OptimizationReport = profiles.activateProfile(AppProfile.COOL_CHARGE)
 
     fun applyAnimationScale(scale: Float): Boolean {
         store.setPreferredAnimationScale(scale)
@@ -264,22 +185,35 @@ class OptimizerEngine(
         return runCatching { service.setAnimationScale(scale) }.getOrDefault(false)
     }
 
-    fun runDexoptOptimization(): OptimizationReport {
+    fun runDexoptOptimization(onProgress: (String) -> Unit = {}): OptimizationReport {
         val before = DeviceTelemetry.captureSnapshot(context)
-        val service = ShizukuBridge.awaitService(context, timeoutMs = 1800L)
+        val res = art.runSmartCompile(onProgress = onProgress)
         val steps = mutableListOf<String>()
 
-        if (service != null) {
-            val result = runCatching { service.runBgDexopt() }.getOrDefault("Falha ao iniciar.")
-            steps.add("Otimização nativa do Android (ART) concluída: $result")
+        if (res.usedTurbo) {
+            if (res.speedCompiled.isNotEmpty()) {
+                steps.add("ART speed (favoritos): ${res.speedCompiled.joinToString(", ")}.")
+            }
+            if (res.profileCompiled.isNotEmpty()) {
+                steps.add("ART speed-profile aplicado em ${res.profileCompiled.size} app(s) atualizado(s).")
+            }
+            if (res.speedCompiled.isEmpty() && res.profileCompiled.isEmpty() && res.failedCount == 0 && res.remainingOutdatedCount == 0) {
+                steps.add("Nenhum aplicativo elegível pendente.")
+            }
+            if (res.failedCount > 0) {
+                steps.add("${res.failedCount} app(s) não aceitaram compilação neste momento.")
+            }
+            if (res.remainingOutdatedCount > 0) {
+                steps.add("Pendentes para o próximo ciclo: ${res.remainingOutdatedCount}.")
+            }
         } else {
-            steps.add("Otimização ART exige o Modo Turbo (Shizuku) ativo.")
+            steps.add("Otimização ART seletiva exige o Modo Turbo (Shizuku) ativo.")
         }
 
         val after = DeviceTelemetry.captureSnapshot(context)
         val report = OptimizationReport(
-            title = "Otimização de apps (ART)",
-            usedTurbo = service != null,
+            title = "Otimização ART seletiva",
+            usedTurbo = res.usedTurbo,
             steps = steps,
             stoppedApps = emptyList(),
             freedRamMb = 0L,
@@ -311,10 +245,14 @@ class OptimizerEngine(
         return containment.restorePackage(packageName)
     }
 
-    fun restoreAllAppsAndThermal(): Pair<Int, Boolean> {
+    fun restoreAllAppsAndThermal(): Pair<Int, Boolean> = synchronized(DeviceAdjustmentLock) {
         val restoredApps = containment.restoreAll()
         val restoredThermal = thermal.restoreThermalAdjustments()
-        return restoredApps to restoredThermal
+        val restoredProfile = store.getThermalRollback() == null &&
+            profiles.restoreProfileRollback(ShizukuBridge.getService(context))
+        val pending = store.getThermalRollback() != null || store.getProfileRollback() != null ||
+            store.getContainmentStates().isNotEmpty()
+        restoredApps to (!pending && (restoredThermal || restoredProfile))
     }
 
     fun fetchProcessMetrics(): List<ProcessMetric> {
