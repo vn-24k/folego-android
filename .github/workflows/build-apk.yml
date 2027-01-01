@@ -82,6 +82,11 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
+            curl -fsSL --retry 3 -o /tmp/folego-previous.apk https://github.com/vn-24k/folego-android/releases/download/v1.2.0/Folego-v1.2.0.apk
+            adb install /tmp/folego-previous.apk
+            adb install -r outputs/apk/release/app-release.apk
+            adb shell dumpsys package br.com.itzreal.folego | grep 'versionName=2.0.0'
+            adb uninstall br.com.itzreal.folego
             adb install outputs/apk/debug/app-debug.apk
             adb shell am start -W -n br.com.itzreal.folego/.ui.MainActivity
             python3 .github/scripts/check-tabs.py
