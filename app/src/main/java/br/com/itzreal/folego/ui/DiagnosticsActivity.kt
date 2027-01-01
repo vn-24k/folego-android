@@ -29,10 +29,14 @@ import br.com.itzreal.folego.core.CpuSampler
 import br.com.itzreal.folego.core.DeviceAdvice
 import br.com.itzreal.folego.core.advise
 import br.com.itzreal.folego.core.DeviceTelemetry
+import br.com.itzreal.folego.core.NetworkObservation
+import br.com.itzreal.folego.core.NetworkSample
+import br.com.itzreal.folego.core.ThermalForecast
 import br.com.itzreal.folego.core.OptimizerEngine
 import br.com.itzreal.folego.core.ShizukuBridge
 import br.com.itzreal.folego.core.StorageTrend
 import br.com.itzreal.folego.data.OptimizationStore
+import br.com.itzreal.folego.data.TempSample
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
@@ -114,6 +118,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         addAction("Processos do Termux") { runTask { termuxProcesses() } }
         addAction("Aplicativos e temperatura avançada") { runTask { advanced() } }
         addAction("Rede e processador") { runTask { networkAndCpu() } }
+        addAction("Observar conexão por 8 segundos") { runTask { observeNetwork() } }
         addAction("Consumo de rede por aplicativo") { runTask { networkByApp() } }
         addAction("Analisar uma pasta") { chooseFolder.launch(null) }
         addAction("Voltar") { finish() }
@@ -169,7 +174,11 @@ class DiagnosticsActivity : AppCompatActivity() {
         val cycle = if (Build.VERSION.SDK_INT >= 34) {
             registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
         } else null
-        val advice = advise(snapshot.batteryTempC, OptimizationStore(this).getThermalAlertThresholdC(), snapshot.isLowMemory, snapshot.psiSomeAvg10)
+        val settings = OptimizationStore(this)
+        settings.appendTempSample(TempSample(snapshot.timestampMs, snapshot.batteryTempC))
+        val threshold = settings.getThermalAlertThresholdC()
+        val forecast = ThermalForecast.minutesToThreshold(settings.getTempSamples(), threshold, snapshot.timestampMs)
+        val advice = advise(snapshot.batteryTempC, threshold, snapshot.isLowMemory, snapshot.psiSomeAvg10)
         val recommendation = when (advice) {
             DeviceAdvice.HOT -> "Temperatura acima do limite configurado. Reduza tarefas pesadas e acompanhe a leitura."
             DeviceAdvice.WARM -> "Temperatura próxima do limite configurado. Observe a tendência durante tarefas pesadas."
@@ -185,6 +194,8 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine("MEDIÇÃO ATUAL")
             appendLine("Bateria: ${snapshot.batteryLevel.takeIf { it >= 0 }?.let { "$it%" } ?: "Indisponível"} • ${snapshot.chargeSource}")
             appendLine("Temperatura da bateria: $temp")
+            if (forecast != null) appendLine("Mantida a tendência recente, o limite de ${threshold.toInt()} °C poderia ser alcançado em cerca de $forecast min. É uma extrapolação, não uma previsão garantida.")
+            else appendLine("Estimativa térmica: indisponível sem aquecimento recente suficiente ou se o limite já foi atingido.")
             appendLine("Estado informado pelo Android: ${snapshot.batteryHealth}")
             appendLine("Corrente: $current")
             val power = snapshot.currentMa?.takeIf { snapshot.batteryVoltageV > 0 }?.let { kotlin.math.abs(it.toLong()) * snapshot.batteryVoltageV / 1000 }
@@ -291,6 +302,18 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine(if (frequencies.isEmpty()) "Frequências indisponíveis neste aparelho." else frequencies.joinToString("\n"))
             appendLine("A frequência varia com a carga e não identifica sozinha a causa de lentidão.")
         }
+    }
+
+    private fun observeNetwork(): String {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val observations = mutableListOf<NetworkSample>()
+        repeat(5) { index ->
+            val network = manager.activeNetwork
+            val caps = network?.let { manager.getNetworkCapabilities(it) }
+            observations.add(NetworkSample(network?.toString(), caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true))
+            if (index < 4) Thread.sleep(2_000)
+        }
+        return "OBSERVAÇÃO DA CONEXÃO • 8 SEGUNDOS\n" + NetworkObservation.describe(observations)
     }
 
     @Suppress("DEPRECATION")
