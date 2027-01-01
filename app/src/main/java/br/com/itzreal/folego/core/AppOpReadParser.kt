@@ -6,7 +6,7 @@ object AppOpReadParser {
     fun parse(exitCode: Int, output: String): String {
         if (exitCode != 0) return ""
         val text = output.trim()
-        if (text.equals("No operations.", ignoreCase = true)) return "default"
+        if (text.matches(Regex("(?is)^No operations\\.(?:\\s+Default mode:\\s*(?:allow|ignore|deny|default|foreground))?\\s*$"))) return "default"
         return operation.find(text)?.groupValues?.get(1)?.lowercase().orEmpty()
     }
 }

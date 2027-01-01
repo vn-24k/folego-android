@@ -11,7 +11,7 @@ result = shell("cmd", "appops", "get", "br.com.itzreal.folego", "RUN_ANY_IN_BACK
 if result.returncode != 0:
     raise AssertionError("AppOps query failed: " + result.stderr)
 text = result.stdout.strip()
-if text.lower() != "no operations." and not re.search(r"(?im)^\s*RUN_ANY_IN_BACKGROUND:\s*(allow|ignore|deny|default|foreground)\b", text):
+if not re.fullmatch(r"(?is)No operations\.(?:\s+Default mode:\s*(?:allow|ignore|deny|default|foreground))?\s*", text) and not re.search(r"(?im)^\s*RUN_ANY_IN_BACKGROUND:\s*(allow|ignore|deny|default|foreground)\b", text):
     raise AssertionError("Unrecognized AppOps response: " + text)
 
 for name, args in [
