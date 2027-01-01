@@ -28,7 +28,7 @@ class ContainmentManager(
         val existing = store.getContainmentStates()[packageName]
         if (existing != null && (!suspendAlso || existing.isSuspendedNow)) return false
         val prevBucket = existing?.previousBucket ?: runCatching {
-            normalizeBucket(service.getStandbyBucket(packageName))
+            StandbyBucket.parse(service.getStandbyBucket(packageName))
         }.getOrNull() ?: return false
         val prevBgOp = existing?.previousBgOp ?: runCatching {
             service.getRunAnyInBackground(packageName)
@@ -76,15 +76,4 @@ class ContainmentManager(
 
     fun getContainedPackageNames(): Set<String> = store.getContainmentStates().keys
 
-    private fun normalizeBucket(raw: String): String? {
-        val trimmed = raw.trim().lowercase()
-        return when (trimmed) {
-            "10", "active" -> "active"
-            "20", "working_set" -> "working_set"
-            "30", "frequent" -> "frequent"
-            "40", "rare" -> "rare"
-            "45", "restricted" -> "restricted"
-            else -> null
-        }
-    }
 }

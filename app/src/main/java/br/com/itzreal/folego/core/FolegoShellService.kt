@@ -310,7 +310,8 @@ class FolegoShellService : IShellService.Stub {
         val safeBucket = bucket?.trim()?.lowercase(Locale.US).orEmpty()
         if (!isValidPackageName(pkg) || ProtectedApps.isHardBlocked(pkg)) return false
         if (safeBucket !in ALLOWED_BUCKETS) return false
-        return exec(arrayOf("am", "set-standby-bucket", pkg, safeBucket)).exitCode == 0
+        if (exec(arrayOf("am", "set-standby-bucket", pkg, safeBucket)).exitCode != 0) return false
+        return StandbyBucket.parse(getStandbyBucket(pkg)) == safeBucket
     }
 
     override fun getStandbyBucket(packageName: String?): String {
@@ -324,7 +325,8 @@ class FolegoShellService : IShellService.Stub {
         val safeMode = mode?.trim()?.lowercase(Locale.US).orEmpty()
         if (!isValidPackageName(pkg) || ProtectedApps.isHardBlocked(pkg)) return false
         if (safeMode !in ALLOWED_BG_MODES) return false
-        return exec(arrayOf("cmd", "appops", "set", pkg, "RUN_ANY_IN_BACKGROUND", safeMode)).exitCode == 0
+        if (exec(arrayOf("cmd", "appops", "set", pkg, "RUN_ANY_IN_BACKGROUND", safeMode)).exitCode != 0) return false
+        return getRunAnyInBackground(pkg) == safeMode
     }
 
     override fun getRunAnyInBackground(packageName: String?): String {
