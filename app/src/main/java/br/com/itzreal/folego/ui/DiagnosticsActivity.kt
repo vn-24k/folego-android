@@ -5,6 +5,7 @@ import android.app.usage.NetworkStatsManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.ConnectivityManager
@@ -24,6 +25,8 @@ import androidx.appcompat.app.AppCompatActivity
 import br.com.itzreal.folego.R
 import br.com.itzreal.folego.core.CpuCounters
 import br.com.itzreal.folego.core.CpuSampler
+import br.com.itzreal.folego.core.DeviceAdvice
+import br.com.itzreal.folego.core.advise
 import br.com.itzreal.folego.core.DeviceTelemetry
 import br.com.itzreal.folego.core.OptimizerEngine
 import br.com.itzreal.folego.core.ShizukuBridge
@@ -118,6 +121,18 @@ class DiagnosticsActivity : AppCompatActivity() {
         database.save(snapshot)
         val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val charge = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).takeIf { it > 0 && it != Long.MIN_VALUE }
+        val cycle = if (Build.VERSION.SDK_INT >= 34) {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
+        } else null
+        val advice = advise(snapshot.batteryTempC, OptimizationStore(this).getThermalAlertThresholdC(), snapshot.isLowMemory, snapshot.psiSomeAvg10)
+        val recommendation = when (advice) {
+            DeviceAdvice.HOT -> "Temperatura acima do limite configurado. Reduza tarefas pesadas e acompanhe a leitura."
+            DeviceAdvice.WARM -> "Temperatura próxima do limite configurado. Observe a tendência durante tarefas pesadas."
+            DeviceAdvice.MEMORY -> "O Android sinaliza pouca memória. Salve o trabalho e confira os aplicativos em uso."
+            DeviceAdvice.PRESSURE -> "Há espera por memória. Confira a RAM e os processos antes de restringir qualquer aplicativo."
+            DeviceAdvice.UNKNOWN -> "Sem temperatura válida. Confira os demais indicadores."
+            DeviceAdvice.NORMAL -> "Nenhum alerta térmico ou de memória detectado pelos indicadores disponíveis."
+        }
         val temp = if (snapshot.batteryTempC > 0) DeviceTelemetry.formatTemp(snapshot.batteryTempC) else "Indisponível"
         val current = snapshot.currentMa?.let { "$it mA (sinal depende do aparelho)" } ?: "Indisponível"
         val psi = snapshot.psiSomeAvg10?.let { String.format(Locale("pt", "BR"), "%.1f%% nos últimos 10 s", it) } ?: "Indisponível"
@@ -130,13 +145,16 @@ class DiagnosticsActivity : AppCompatActivity() {
             val power = snapshot.currentMa?.let { kotlin.math.abs(it.toLong()) * snapshot.batteryVoltageV / 1000 }
             appendLine("Potência instantânea estimada: ${power?.let { String.format(Locale("pt", "BR"), "%.2f W", it) } ?: "Indisponível"}")
             appendLine("Carga estimada restante: ${charge?.let { "${it / 1000} mAh" } ?: "Indisponível"}")
-            appendLine("Ciclos e capacidade original: indisponíveis quando o fabricante não fornece dados confiáveis.")
+            appendLine("Ciclos informados: ${cycle?.toString() ?: "Indisponível"}")
+            appendLine("Capacidade original: indisponível quando o fabricante não fornece dados confiáveis.")
             appendLine("\nMEMÓRIA E ESPAÇO")
             appendLine("RAM livre: ${DeviceTelemetry.formatBytesCompact(snapshot.ramAvailableBytes)} de ${DeviceTelemetry.formatBytesCompact(snapshot.ramTotalBytes)}")
             appendLine("Swap em uso: ${snapshot.swapUsedMb} de ${snapshot.swapTotalMb} MB")
             appendLine("Espera por memória: $psi")
             appendLine("Armazenamento livre: ${DeviceTelemetry.formatBytesCompact(snapshot.storageFreeBytes)}")
             if (snapshot.isLowMemory) appendLine("O Android sinalizou pouca memória. Salve seu trabalho e confira os aplicativos em uso.")
+            appendLine("\nORIENTAÇÃO")
+            appendLine(recommendation)
             appendLine("\nCOMPARAÇÃO")
             appendLine(previous ?: "Esta é a primeira medição salva. Faça outra mais tarde para comparar.")
             appendLine("As leituras mostram condições de momentos diferentes e não provam que uma ação causou mudanças.")
