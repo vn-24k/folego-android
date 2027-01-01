@@ -22,6 +22,8 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import br.com.itzreal.folego.R
+import br.com.itzreal.folego.core.CpuCounters
+import br.com.itzreal.folego.core.CpuSampler
 import br.com.itzreal.folego.core.DeviceTelemetry
 import br.com.itzreal.folego.core.OptimizerEngine
 import br.com.itzreal.folego.core.ShizukuBridge
@@ -41,6 +43,7 @@ class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var output: TextView
     private lateinit var database: ReadingStore
     private lateinit var scroll: ScrollView
+    private var lastCpu: CpuCounters? = null
     private var lastBytes: Long? = null
     private var lastNanos: Long? = null
     private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -206,6 +209,9 @@ class DiagnosticsActivity : AppCompatActivity() {
             "${DeviceTelemetry.formatBytesCompact(bytes.toLong())}/s desde a última consulta"
         } else "Consulte novamente após algum tempo para calcular a média."
         if (total >= 0) { lastBytes = total; lastNanos = now }
+        val cpuNow = runCatching { File("/proc/stat").bufferedReader().use { CpuSampler.parse(it.readLine().orEmpty()) } }.getOrNull()
+        val cpuUsage = cpuNow?.let { current -> lastCpu?.let { CpuSampler.usage(it, current) } }
+        if (cpuNow != null) lastCpu = cpuNow
         val frequencies = (0..31).mapNotNull { i ->
             val khz = runCatching { File("/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq").readText().trim().toLong() }.getOrNull()
             khz?.let { "Núcleo $i: ${it / 1000} MHz" }
@@ -217,6 +223,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine("Tráfego total: $speed")
             appendLine("Consumo por aplicativo depende de acesso de uso e das informações fornecidas pelo Android.")
             appendLine("\nPROCESSADOR")
+            appendLine(cpuUsage?.let { String.format(Locale("pt", "BR"), "Uso médio entre consultas: %.1f%%", it) } ?: "Para calcular o uso médio, consulte novamente após alguns segundos.")
             appendLine(if (frequencies.isEmpty()) "Frequências indisponíveis neste aparelho." else frequencies.joinToString("\n"))
             appendLine("A frequência varia com a carga e não identifica sozinha a causa de lentidão.")
         }
@@ -345,6 +352,11 @@ private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego
     fun compare(s: br.com.itzreal.folego.data.DeviceSnapshot): String? = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage,charging FROM readings ORDER BY time DESC LIMIT 1", null).use { c ->
         if (!c.moveToFirst()) null else buildString {
             appendLine("Medição anterior: ${format(c)}")
+            if (!c.isNull(1) && s.batteryTempC > 0) {
+                appendLine(String.format(Locale("pt", "BR"), "Variação de temperatura: %+.1f °C", s.batteryTempC - c.getFloat(1)))
+            }
+            val ramDelta = (s.ramAvailableBytes - c.getLong(3)) / (1024 * 1024)
+            appendLine("Variação de RAM livre: ${if (ramDelta > 0) "+" else ""}$ramDelta MB")
             val hours = (s.timestampMs - c.getLong(0)) / 3_600_000.0
             if (hours >= 0.25 && !c.isNull(5) && c.getInt(5) == 0 && !s.isCharging && s.batteryLevel <= c.getInt(2)) {
                 val rate = (c.getInt(2) - s.batteryLevel) / hours
