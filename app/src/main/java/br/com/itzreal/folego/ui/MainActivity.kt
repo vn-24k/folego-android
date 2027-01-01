@@ -315,6 +315,10 @@ class MainActivity : AppCompatActivity() {
                     confirmImpact("Resgatar memória?", "Até 10 apps com alto consumo podem ser encerrados. Salve seu trabalho antes de continuar. O perfil atual será mantido.") {
                         runAction("profile", profile)
                     }
+                } else if (profile == AppProfile.COOL_CHARGE) {
+                    confirmImpact("Ativar Frio / Carga?", "Pode reduzir o brilho, limitar a taxa da tela, ativar economia de energia e restringir alguns aplicativos em segundo plano. Os ajustes são salvos para restauração.") {
+                        runAction("profile", profile)
+                    }
                 } else runAction("profile", profile)
             }
         }
