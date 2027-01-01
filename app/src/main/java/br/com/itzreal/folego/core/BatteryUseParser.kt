@@ -5,7 +5,15 @@ object BatteryUseParser {
     fun parse(raw: String): String {
         val section = raw.substringAfter("Estimated power use (mAh):", "")
         if (section.isEmpty()) return ""
-        return section.lineSequence().take(500).mapNotNull { line ->
+        var foundEntry = false
+        return section.lineSequence().take(500).takeWhile { line ->
+            if (line.isBlank() && foundEntry) false
+            else if (line.isNotEmpty() && !line.first().isWhitespace()) false
+            else {
+                if (entry.containsMatchIn(line)) foundEntry = true
+                true
+            }
+        }.mapNotNull { line ->
             val m = entry.find(line) ?: return@mapNotNull null
             val user = m.groupValues[1].toIntOrNull()
             val app = m.groupValues[2].toIntOrNull()

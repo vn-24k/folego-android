@@ -4,7 +4,7 @@ Aplicativo Android nativo desenvolvido para monitorar a temperatura real, diagno
 
 ## Diagnóstico manual (2.0)
 
-- Salve medições locais de bateria, temperatura, RAM e espaço e consulte ou apague o histórico. A comparação entre duas leituras não comprova a causa de uma variação.
+- Salve medições locais de bateria, temperatura, RAM e espaço, explore gráficos por toque e consulte ou apague o histórico. Quando houver dados suficientes, consulte a projeção aproximada de espaço livre. A comparação entre duas leituras não comprova a causa de uma variação.
 - Consulte consumo de rede por aplicativo nas últimas 24 horas quando o acesso de uso estiver liberado. O Android pode apresentar atraso e limitar os dados ao perfil atual.
 - Com Shizuku, consulte as estimativas de bateria por aplicativo e as métricas dos processos do Termux quando o sistema fornecer os dados em formato compatível. O resultado não contém argumentos dos comandos e não altera processos.
 - Analise arquivos grandes e duplicados na pasta escolhida. A leitura é limitada a 1.000 arquivos listados e 200 MB de candidatos a duplicados. Nenhum arquivo é apagado.
