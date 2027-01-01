@@ -1,5 +1,7 @@
 package br.com.itzreal.folego.ui
 
+import android.app.usage.NetworkStats
+import android.app.usage.NetworkStatsManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -66,6 +68,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         addAction("Histórico de medições") { runTask { database.history() } }
         addAction("Aplicativos e temperatura avançada") { runTask { advanced() } }
         addAction("Rede e processador") { runTask { networkAndCpu() } }
+        addAction("Consumo de rede por aplicativo") { runTask { networkByApp() } }
         addAction("Analisar uma pasta") { chooseFolder.launch(null) }
         addAction("Voltar") { finish() }
         output = TextView(this).apply {
@@ -90,7 +93,7 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     private fun measureAndSave(): String {
         val snapshot = DeviceTelemetry.captureSnapshot(this)
-        val previous = database.latest()
+        val previous = database.compare(snapshot)
         database.save(snapshot)
         val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val charge = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).takeIf { it > 0 && it != Long.MIN_VALUE }
@@ -103,6 +106,8 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine("Temperatura da bateria: $temp")
             appendLine("Estado informado pelo Android: ${snapshot.batteryHealth}")
             appendLine("Corrente: $current")
+            val power = snapshot.currentMa?.let { kotlin.math.abs(it.toLong()) * snapshot.batteryVoltageV / 1000 }
+            appendLine("Potência instantânea estimada: ${power?.let { String.format(Locale("pt", "BR"), "%.2f W", it) } ?: "Indisponível"}")
             appendLine("Carga estimada restante: ${charge?.let { "${it / 1000} mAh" } ?: "Indisponível"}")
             appendLine("Ciclos e capacidade original: indisponíveis quando o fabricante não fornece dados confiáveis.")
             appendLine("\nMEMÓRIA E ESPAÇO")
@@ -171,6 +176,46 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun networkByApp(): String {
+        if (!DeviceTelemetry.hasUsageStatsPermission(this)) {
+            return "Autorize o acesso de uso em Ajustes do Fôlego para consultar o consumo de rede por aplicativo."
+        }
+        val manager = getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
+        val now = System.currentTimeMillis()
+        val totals = mutableMapOf<Int, Long>()
+        val unavailable = mutableListOf<String>()
+        listOf(ConnectivityManager.TYPE_WIFI to "Wi-Fi", ConnectivityManager.TYPE_MOBILE to "rede móvel").forEach { (type, label) ->
+            val ok = runCatching {
+                val stats = manager.querySummary(type, null, now - 24L * 60 * 60 * 1000, now)
+                if (stats == null) false else {
+                    stats.use {
+                        val bucket = NetworkStats.Bucket()
+                        while (it.hasNextBucket()) {
+                            it.getNextBucket(bucket)
+                            if (bucket.uid >= 0) totals[bucket.uid] = (totals[bucket.uid] ?: 0L) + bucket.rxBytes + bucket.txBytes
+                        }
+                    }
+                    true
+                }
+            }.getOrDefault(false)
+            if (!ok) unavailable.add(label)
+        }
+        if (totals.isEmpty()) return "Nenhum consumo de aplicativos disponível para as últimas 24 horas. Confira o acesso de uso e as limitações do aparelho."
+        return buildString {
+            appendLine("REDE POR APLICATIVO • ÚLTIMAS 24 HORAS")
+            totals.entries.sortedByDescending { it.value }.take(15).forEach { (uid, bytes) ->
+                val packages = packageManager.getPackagesForUid(uid).orEmpty()
+                val label = packages.firstOrNull()?.let { pkg ->
+                    runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                } ?: "UID $uid"
+                appendLine("• $label${if (packages.size > 1) " e apps com UID compartilhado" else ""}: ${DeviceTelemetry.formatBytesCompact(bytes)}")
+            }
+            if (unavailable.isNotEmpty()) appendLine("Dados indisponíveis: ${unavailable.joinToString()}.")
+            appendLine("Dados fornecidos pelo Android para o perfil atual. As estatísticas podem ter atraso.")
+        }
+    }
+
     private fun scanFolder(tree: Uri): String {
         data class Item(val name: String, val size: Long, val uri: Uri)
         val items = mutableListOf<Item>()
@@ -230,16 +275,27 @@ class DiagnosticsActivity : AppCompatActivity() {
     }
 }
 
-private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego_readings.db", null, 1) {
-    override fun onCreate(db: SQLiteDatabase) { db.execSQL("CREATE TABLE readings (time INTEGER NOT NULL, temp REAL, battery INTEGER, ram INTEGER, storage INTEGER)") }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego_readings.db", null, 2) {
+    override fun onCreate(db: SQLiteDatabase) { db.execSQL("CREATE TABLE readings (time INTEGER NOT NULL, temp REAL, battery INTEGER, ram INTEGER, storage INTEGER, charging INTEGER)") }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE readings ADD COLUMN charging INTEGER")
+    }
     fun save(s: br.com.itzreal.folego.data.DeviceSnapshot) {
         writableDatabase.insertOrThrow("readings", null, ContentValues().apply {
             put("time", s.timestampMs); if (s.batteryTempC > 0) put("temp", s.batteryTempC) else putNull("temp")
-            put("battery", s.batteryLevel); put("ram", s.ramAvailableBytes); put("storage", s.storageFreeBytes)
+            put("battery", s.batteryLevel); put("ram", s.ramAvailableBytes); put("storage", s.storageFreeBytes); put("charging", if (s.isCharging) 1 else 0)
         })
     }
-    fun latest(): String? = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 1", null).use { c -> if (c.moveToFirst()) format(c) else null }
+    fun compare(s: br.com.itzreal.folego.data.DeviceSnapshot): String? = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage,charging FROM readings ORDER BY time DESC LIMIT 1", null).use { c ->
+        if (!c.moveToFirst()) null else buildString {
+            appendLine("Medição anterior: ${format(c)}")
+            val hours = (s.timestampMs - c.getLong(0)) / 3_600_000.0
+            if (hours >= 0.25 && !c.isNull(5) && c.getInt(5) == 0 && !s.isCharging && s.batteryLevel <= c.getInt(2)) {
+                val rate = (c.getInt(2) - s.batteryLevel) / hours
+                appendLine(String.format(Locale("pt", "BR"), "Queda média entre essas leituras: %.1f ponto percentual por hora. O uso e a carga podem ter variado no intervalo.", rate))
+            } else appendLine("A variação de bateria exige duas medições com pelo menos 15 minutos, ambas sem carregamento.")
+        }
+    }
     fun history(): String = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 30", null).use { c ->
         val rows = mutableListOf<String>()
         while (c.moveToNext()) rows.add(format(c))
