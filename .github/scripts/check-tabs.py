@@ -49,3 +49,29 @@ xml = adb("exec-out", "cat", "/sdcard/window.xml")
 Path("diagnostics.xml").write_bytes(xml)
 Path("diagnostics.png").write_bytes(adb("exec-out", "screencap", "-p"))
 assert "MEDIÇÃO ATUAL" in xml.decode("utf-8")
+
+def locate_text(label):
+    for _ in range(6):
+        adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+        data = adb("exec-out", "cat", "/sdcard/window.xml")
+        root = ET.fromstring(data)
+        for node in root.iter():
+            if node.get("text") == label:
+                return node
+        adb("shell", "input", "swipe", "400", "1750", "400", "600", "400")
+        time.sleep(1)
+    raise AssertionError("Elemento não encontrado: " + label)
+
+history = locate_text("Histórico de medições")
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", history.attrib["bounds"]))
+adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+time.sleep(3)
+button = locate_text("Alterar gráfico • Temperatura")
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", button.attrib["bounds"]))
+adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+time.sleep(1)
+adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+xml = adb("exec-out", "cat", "/sdcard/window.xml")
+Path("history.png").write_bytes(adb("exec-out", "screencap", "-p"))
+Path("history.xml").write_bytes(xml)
+assert "Alterar gráfico • Bateria" in xml.decode("utf-8")
