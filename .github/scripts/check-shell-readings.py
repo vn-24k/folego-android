@@ -38,6 +38,9 @@ finally:
     if restored.returncode != 0:
         raise AssertionError("Could not restore emulator AppOp: " + restored.stderr)
 restored_state = shell("cmd", "appops", "get", package, "RUN_ANY_IN_BACKGROUND")
-if restored_state.returncode != 0 or not restored_state.stdout.strip().lower().startswith("no operations."):
+if restored_state.returncode != 0 or not (
+    restored_state.stdout.strip().lower().startswith("no operations.")
+    or re.search(r"(?im)^\s*RUN_ANY_IN_BACKGROUND:\s*default\b", restored_state.stdout)
+):
     raise AssertionError("Default emulator AppOp was not restored: " + restored_state.stdout)
 print("Emulator AppOp changed and restored")
