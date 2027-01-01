@@ -2,10 +2,10 @@
 
 Aplicativo Android nativo desenvolvido para monitorar a temperatura real, diagnosticar gargalos de CPU/RAM/Swap (ZRAM), conter apps abusivos em segundo plano e executar otimizações genuínas do próprio Android — sem root e sem promessas falsas.
 
-## Diagnóstico manual (2.0)
+## Diagnóstico manual (2.2)
 
-- Salve medições locais de bateria, temperatura, RAM e espaço, explore gráficos por toque e consulte ou apague o histórico. Quando houver dados suficientes, consulte a projeção aproximada de espaço livre. A comparação entre duas leituras não comprova a causa de uma variação.
-- Consulte consumo de rede por aplicativo nas últimas 24 horas quando o acesso de uso estiver liberado. O Android pode apresentar atraso e limitar os dados ao perfil atual.
+- Salve medições locais de bateria, temperatura, RAM e espaço, explore gráficos por toque e consulte ou apague o histórico. Uma estimativa térmica pode aparecer com amostras recentes e aquecimento suficiente. Quando houver dados suficientes, consulte a projeção aproximada de espaço livre. A comparação entre duas leituras não comprova a causa de uma variação.
+- Observe a validação da conexão durante oito segundos sob demanda e consulte o consumo de rede por aplicativo nas últimas 24 horas quando o acesso de uso estiver liberado. O Android pode apresentar atraso e limitar os dados ao perfil atual.
 - Com Shizuku, consulte as estimativas de bateria por aplicativo e as métricas dos processos do Termux quando o sistema fornecer os dados em formato compatível. O resultado não contém argumentos dos comandos e não altera processos.
 - Analise arquivos grandes e duplicados na pasta escolhida. A leitura é limitada a 1.000 arquivos listados e 200 MB de candidatos a duplicados. Nenhum arquivo é apagado.
 - Adicione o widget à tela inicial e toque em Atualizar leitura para renovar os dados. O widget não possui atualização periódica configurada.
