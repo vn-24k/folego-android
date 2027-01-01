@@ -451,8 +451,8 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getColor(
                 this,
                 when {
-                    slope >= 1.0f -> R.color.accent_hot
-                    slope >= 0.4f -> R.color.accent_warm
+                    (slope ?: 0f) >= 1.0f -> R.color.accent_hot
+                    (slope ?: 0f) >= 0.4f -> R.color.accent_warm
                     else -> R.color.text_primary
                 }
             )
@@ -491,11 +491,13 @@ class MainActivity : AppCompatActivity() {
         } ?: ""
 
         txtHealthDetails.text = buildString {
-            appendLine("Temperatura da bateria: ${DeviceTelemetry.formatTemp(snap.batteryTempC)} (${DeviceTelemetry.thermalLabel(snap.batteryTempC)})")
+            val temp = snap.batteryTempC.takeIf { it > 0f }?.let { "${DeviceTelemetry.formatTemp(it)} (${DeviceTelemetry.thermalLabel(it)})" } ?: "Indisponível"
+            appendLine("Temperatura da bateria: $temp")
             appendLine("Tendência térmica: ${SystemDiagnostics.formatSlope(slope)}")
             appendLine("Nível e origem: ${snap.batteryLevel.takeIf { it >= 0 }?.let { "$it%" } ?: "Indisponível"} • ${snap.chargeSource}")
             appendLine("Saúde reportada: ${snap.batteryHealth} • ${snap.batteryTech}")
-            appendLine("Tensão: ${String.format(Locale("pt", "BR"), "%.2f V", snap.batteryVoltageV)}")
+            val voltage = snap.batteryVoltageV.takeIf { it > 0f }?.let { String.format(Locale("pt", "BR"), "%.2f V", it) } ?: "Indisponível"
+            appendLine("Tensão: $voltage")
             appendLine("Corrente instantânea: $currentText")
             appendLine("Memória RAM: ${DeviceTelemetry.formatBytesCompact(snap.ramUsedBytes)} / ${DeviceTelemetry.formatBytesCompact(snap.ramTotalBytes)}")
             appendLine(swapLine)

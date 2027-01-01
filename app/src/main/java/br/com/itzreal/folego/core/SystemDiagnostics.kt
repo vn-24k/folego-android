@@ -164,18 +164,19 @@ object SystemDiagnostics {
     /**
      * Calcula variação de temperatura em °C/min usando amostras recentes (últimos ~5 min).
      */
-    fun computeTempSlopeCPerMin(samples: List<TempSample>): Float {
-        if (samples.size < 2) return 0f
-        val latest = samples.last()
+    fun computeTempSlopeCPerMin(samples: List<TempSample>, nowMs: Long = System.currentTimeMillis()): Float? {
+        val valid = samples.filter { it.tempC.isFinite() && it.tempC > 0f && it.timestampMs in 1..nowMs }
+        val latest = valid.maxByOrNull { it.timestampMs } ?: return null
+        if (nowMs - latest.timestampMs > 120_000L) return null
         val cutoff = latest.timestampMs - 5L * 60L * 1000L
-        val older = samples.firstOrNull { it.timestampMs >= cutoff && latest.timestampMs - it.timestampMs >= 20_000L }
-            ?: return 0f
+        val older = valid.filter { it.timestampMs >= cutoff && latest.timestampMs - it.timestampMs >= 20_000L }
+            .minByOrNull { it.timestampMs } ?: return null
         val dtMin = (latest.timestampMs - older.timestampMs) / 60_000f
-        if (dtMin <= 0.1f) return 0f
         return (latest.tempC - older.tempC) / dtMin
     }
 
-    fun formatSlope(slopeCPerMin: Float): String {
+    fun formatSlope(slopeCPerMin: Float?): String {
+        if (slopeCPerMin == null || !slopeCPerMin.isFinite()) return "Aguardando leituras"
         val abs = kotlin.math.abs(slopeCPerMin)
         if (abs < 0.08f) return "Estável"
         val sign = if (slopeCPerMin > 0f) "+" else ""

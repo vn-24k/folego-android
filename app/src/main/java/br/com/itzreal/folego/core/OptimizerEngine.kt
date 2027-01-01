@@ -109,7 +109,7 @@ class OptimizerEngine(
         if (before.batteryTempC >= 39.0f && service != null) {
             onProgress("Temperatura elevada — acionando motor térmico...")
             val slope = SystemDiagnostics.computeTempSlopeCPerMin(store.getTempSamples())
-            val eval = thermal.evaluate(before, slope)
+            val eval = thermal.evaluate(before, slope ?: 0f)
             if (!eval.actionTaken.isNullOrBlank()) {
                 steps.add("Térmico (${eval.level.label}): ${eval.actionTaken}")
             }

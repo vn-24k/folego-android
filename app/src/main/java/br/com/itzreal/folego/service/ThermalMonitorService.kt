@@ -123,7 +123,7 @@ class ThermalMonitorService : Service() {
         store.appendTempSample(TempSample(snap.timestampMs, snap.batteryTempC))
         val slope = SystemDiagnostics.computeTempSlopeCPerMin(store.getTempSamples())
 
-        val eval = thermalEngine.evaluate(snap, slope)
+        val eval = thermalEngine.evaluate(snap, slope ?: 0f)
 
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.notify(
