@@ -44,3 +44,18 @@ if restored_state.returncode != 0 or not (
 ):
     raise AssertionError("Default emulator AppOp was not restored: " + restored_state.stdout)
 print("Emulator AppOp changed and restored")
+
+# Exercise standby-bucket verification on the disposable emulator package.
+try:
+    for target, accepted in [("active", {"active", "10"}), ("restricted", {"restricted", "45"})]:
+        changed = shell("am", "set-standby-bucket", package, target)
+        if changed.returncode != 0:
+            raise AssertionError("Could not set emulator standby bucket: " + changed.stderr)
+        current = shell("am", "get-standby-bucket", package)
+        if current.returncode != 0 or current.stdout.strip().lower() not in accepted:
+            raise AssertionError("Emulator reported an unexpected standby bucket: " + current.stdout)
+finally:
+    restored = shell("am", "set-standby-bucket", package, "active")
+    if restored.returncode != 0:
+        raise AssertionError("Could not restore emulator standby bucket: " + restored.stderr)
+print("Emulator standby bucket changed and restored")
