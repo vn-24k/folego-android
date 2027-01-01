@@ -177,7 +177,9 @@ class DiagnosticsActivity : AppCompatActivity() {
         val settings = OptimizationStore(this)
         settings.appendTempSample(TempSample(snapshot.timestampMs, snapshot.batteryTempC))
         val threshold = settings.getThermalAlertThresholdC()
-        val forecast = ThermalForecast.minutesToThreshold(settings.getTempSamples(), threshold, snapshot.timestampMs)
+        val forecast = if (snapshot.batteryTempC > 0f) {
+            ThermalForecast.minutesToThreshold(settings.getTempSamples(), threshold, snapshot.timestampMs)
+        } else null
         val advice = advise(snapshot.batteryTempC, threshold, snapshot.isLowMemory, snapshot.psiSomeAvg10)
         val recommendation = when (advice) {
             DeviceAdvice.HOT -> "Temperatura acima do limite configurado. Reduza tarefas pesadas e acompanhe a leitura."
