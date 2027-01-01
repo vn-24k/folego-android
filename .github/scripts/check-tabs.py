@@ -44,8 +44,6 @@ measure = next(node for node in tree.iter() if node.get("text") == "Medir agora 
 x1, y1, x2, y2 = map(int, re.findall(r"\d+", measure.attrib["bounds"]))
 adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 time.sleep(4)
-adb("shell", "input", "swipe", "500", "1800", "500", "500", "500")
-time.sleep(1)
 adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
 xml = adb("exec-out", "cat", "/sdcard/window.xml")
 Path("diagnostics.xml").write_bytes(xml)

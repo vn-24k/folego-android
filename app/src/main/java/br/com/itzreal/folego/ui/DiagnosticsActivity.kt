@@ -40,6 +40,7 @@ class DiagnosticsActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var output: TextView
     private lateinit var database: ReadingStore
+    private lateinit var scroll: ScrollView
     private var lastBytes: Long? = null
     private var lastNanos: Long? = null
     private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -58,14 +59,23 @@ class DiagnosticsActivity : AppCompatActivity() {
             text = "Medições no aparelho, quando você solicitar. Os resultados dependem do Android e dos sensores disponíveis."
             textSize = 14f; setPadding(0, dp(6), 0, dp(14)); setTextColor(getColor(R.color.text_secondary))
         })
-        fun addAction(label: String, action: () -> Unit) {
-            content.addView(MaterialButton(this).apply {
+        fun addAction(label: String, primary: Boolean = false, action: () -> Unit) {
+            val style = if (primary) com.google.android.material.R.attr.materialButtonStyle else com.google.android.material.R.attr.materialButtonOutlinedStyle
+            content.addView(MaterialButton(this, null, style).apply {
                 text = label
                 isAllCaps = false
                 setOnClickListener { action() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        addAction("Medir agora e salvar no histórico") { runTask { measureAndSave() } }
+        addAction("Medir agora e salvar no histórico", primary = true) { runTask { measureAndSave() } }
+        output = TextView(this).apply {
+            text = "Escolha uma análise para começar."
+            textSize = 15f; setTextColor(getColor(R.color.text_primary))
+            setPadding(dp(16), dp(16), dp(16), dp(16)); setBackgroundResource(R.drawable.bg_card)
+            setTextIsSelectable(true)
+        }
+        content.addView(output, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(16) })
+        content.addView(TextView(this).apply { text = "Explorar o aparelho"; textSize = 18f; setTextColor(getColor(R.color.text_primary)); setPadding(0, dp(4), 0, dp(6)) })
         addAction("Histórico de medições") { runTask { database.history() } }
         addAction("Apagar histórico de medições") {
             MaterialAlertDialogBuilder(this).setTitle("Apagar medições?")
@@ -80,14 +90,8 @@ class DiagnosticsActivity : AppCompatActivity() {
         addAction("Consumo de rede por aplicativo") { runTask { networkByApp() } }
         addAction("Analisar uma pasta") { chooseFolder.launch(null) }
         addAction("Voltar") { finish() }
-        output = TextView(this).apply {
-            text = "Escolha uma análise para começar."
-            textSize = 15f; setTextColor(getColor(R.color.text_primary))
-            setPadding(dp(16), dp(16), dp(16), dp(16)); setBackgroundResource(R.drawable.bg_card)
-            setTextIsSelectable(true)
-        }
-        content.addView(output, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        setContentView(scroll)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -96,7 +100,12 @@ class DiagnosticsActivity : AppCompatActivity() {
         output.text = "Analisando…"
         worker.execute {
             val result = runCatching(action).getOrElse { "Não foi possível concluir a análise. ${it.localizedMessage.orEmpty()}" }
-            runOnUiThread { if (!isFinishing && !isDestroyed) output.text = result }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    output.text = result
+                    scroll.post { scroll.smoothScrollTo(0, output.top) }
+                }
+            }
         }
     }
 

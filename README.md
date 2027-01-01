@@ -2,7 +2,17 @@
 
 Aplicativo Android nativo desenvolvido para monitorar a temperatura real, diagnosticar gargalos de CPU/RAM/Swap (ZRAM), conter apps abusivos em segundo plano e executar otimizações genuínas do próprio Android — sem root e sem promessas falsas.
 
-## Recursos principais (v1.1.0 — Fase 1)
+## Diagnóstico manual (2.0)
+
+- Salve medições locais de bateria, temperatura, RAM e espaço e consulte ou apague o histórico. A comparação entre duas leituras não comprova a causa de uma variação.
+- Consulte consumo de rede por aplicativo nas últimas 24 horas quando o acesso de uso estiver liberado. O Android pode apresentar atraso e limitar os dados ao perfil atual.
+- Com Shizuku, consulte as estimativas de bateria por aplicativo e as métricas dos processos do Termux quando o sistema fornecer os dados em formato compatível. O resultado não contém argumentos dos comandos e não altera processos.
+- Analise arquivos grandes e duplicados na pasta escolhida. A leitura é limitada a 1.000 arquivos listados e 200 MB de candidatos a duplicados. Nenhum arquivo é apagado.
+- Adicione o widget à tela inicial e toque em Atualizar leitura para renovar os dados. O widget não possui atualização periódica configurada.
+
+A disponibilidade de sensores, estatísticas de bateria, CPU e acesso a processos depende da versão do Android, do fabricante, do perfil e das permissões. Ausência de dados é apresentada como indisponibilidade. Não há garantia de redução de temperatura, consumo ou travamentos.
+
+## Recursos existentes
 - **Medidor térmico e Swap/ZRAM em tempo real:** temperatura da bateria (°C), tendência (°C/min), nível, origem de carga, tensão, corrente instantânea (mA), uso de RAM, Swap/ZRAM e pressão de memória (PSI).
 - **Raio-X de vilões:** mede CPU% e RAM (MB) reais por aplicativo via Shizuku, permitindo conter ou restaurar com 1 toque.
 - **Contenção persistente e reversível:** usa `App Standby Bucket restricted` e `AppOps RUN_ANY_IN_BACKGROUND ignore` (em vez de ficar matando apps à toa), salvando o estado anterior para restauração individual ou total.
@@ -16,4 +26,4 @@ Aplicativo Android nativo desenvolvido para monitorar a temperatura real, diagno
 O Android impede que apps comuns leiam métricas profundas ou contenham outros apps. O Fôlego já mostra temperatura, RAM, Swap/ZRAM e armazenamento no modo padrão e, ao conectar com o **Shizuku** (via Depuração sem fio nativa do Android 11+, sem root e sem PC), destrava todas as funções avançadas em 1 clique.
 
 ## Compilação
-O APK é compilado automaticamente na nuvem via GitHub Actions (`.github/workflows/build-apk.yml`) e publicado na aba **Releases**.
+O APK pode ser compilado na nuvem via GitHub Actions (`.github/workflows/build-apk.yml`). A instalação sobre uma versão anterior exige assinatura compatível.
