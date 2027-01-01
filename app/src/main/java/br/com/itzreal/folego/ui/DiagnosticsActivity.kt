@@ -73,6 +73,7 @@ class DiagnosticsActivity : AppCompatActivity() {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Apagar") { _, _ -> runTask { database.clear(); "Histórico de medições apagado." } }.show()
         }
+        addAction("Processos do Termux") { runTask { termuxProcesses() } }
         addAction("Aplicativos e temperatura avançada") { runTask { advanced() } }
         addAction("Rede e processador") { runTask { networkAndCpu() } }
         addAction("Consumo de rede por aplicativo") { runTask { networkByApp() } }
@@ -127,6 +128,13 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine(previous ?: "Esta é a primeira medição salva. Faça outra mais tarde para comparar.")
             appendLine("As leituras mostram condições de momentos diferentes e não provam que uma ação causou mudanças.")
         }
+    }
+
+    private fun termuxProcesses(): String {
+        val service = ShizukuBridge.getService(this)
+            ?: return "Conecte o Shizuku nas configurações para consultar processos do Termux."
+        return "PROCESSOS DO TERMUX\n" + runCatching { service.termuxProcessSummary }.getOrDefault("Leitura indisponível.") +
+            "\nA amostra depende do Android e do perfil acessível ao Shizuku. CPU e RAM são instantâneos."
     }
 
     private fun advanced(): String {

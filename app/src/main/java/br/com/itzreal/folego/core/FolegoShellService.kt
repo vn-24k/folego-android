@@ -67,6 +67,14 @@ class FolegoShellService : IShellService.Stub {
      * Retorna métricas agregadas por pacote no formato: pacote|cpuPercent|rssMb
      * Usa `top -b -n 1` (toybox Android) e faz fallback para `ps -A`.
      */
+    override fun getTermuxProcessSummary(): String {
+        val packages = exec(arrayOf("cmd", "package", "list", "packages", "-U", "com.termux"), timeoutSeconds = 5L, maxChars = 8000).stdout
+        val uid = Regex("(?m)^package:com\\.termux\\s+uid:(\\d+)").find(packages)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return "UID do Termux indisponível no perfil consultado."
+        val output = exec(arrayOf("top", "-b", "-n", "1", "-o", "USER,PID,%CPU,RES,NAME"), timeoutSeconds = 6L, maxChars = 100_000).stdout
+        return TermuxProcessParser.parse(output, uid).ifEmpty { "Nenhum processo identificado ou leitura indisponível." }
+    }
+
     override fun getProcessMetricsCsv(): String {
         val topOut = exec(
             arrayOf("top", "-b", "-n", "1", "-o", "%CPU,RES,ARGS"),

@@ -30,4 +30,5 @@ interface IShellService {
     String getRunAnyInBackground(String packageName) = 25;
     boolean setPackageSuspended(String packageName, boolean suspended) = 26;
     String getSuspendedPackages() = 27;
+    String getTermuxProcessSummary() = 28;
 }
