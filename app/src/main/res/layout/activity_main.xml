@@ -54,7 +54,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Temperatura e desempenho"
+                            android:text="Seu aparelho, em equilíbrio"
                             android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
@@ -72,72 +72,12 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDetailedDiagnosis"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="Abrir diagnóstico completo" />
-
-                <!-- Banner de status Turbo (Shizuku) -->
-                <LinearLayout
-                    android:id="@+id/cardTurboBanner"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_card"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="14dp">
-
-                    <View
-                        android:id="@+id/viewTurboDot"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:background="@drawable/dot_status" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/txtTurboTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Verificando Modo Turbo..."
-                            android:textColor="@color/text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/txtTurboSubtitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Toque para ver ou liberar permissões"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/txtTurboAction"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Abrir"
-                        android:textColor="@color/accent_cool"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
                 <!-- Medidor Térmico Central -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_card"
+                    android:background="@drawable/bg_hero"
                     android:gravity="center"
                     android:orientation="vertical"
                     android:paddingVertical="18dp"
@@ -350,6 +290,14 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDetailedDiagnosis"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:text="Ver diagnóstico completo" />
+
                 <!-- Botão Principal de 1 Clique -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMainBoost"
@@ -372,6 +320,59 @@
                     android:text="Analisa o uso em segundo plano e libera cache."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
+
+                <!-- Banner de status Turbo (Shizuku) -->
+                <LinearLayout
+                    android:id="@+id/cardTurboBanner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <View
+                        android:id="@+id/viewTurboDot"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:background="@drawable/dot_status" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtTurboTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Verificando Modo Turbo..."
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtTurboSubtitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Toque para ver ou liberar permissões"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txtTurboAction"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Abrir"
+                        android:textColor="@color/accent_cool"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <!-- Banner de rollback (visível quando há contenções ou ajuste térmico ativo) -->
                 <LinearLayout
@@ -874,7 +875,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Leituras reais registradas direto do aparelho."
+                    android:text="Acompanhe as leituras e as ações registradas."
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 
@@ -1030,7 +1031,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Libere os acessos especiais para destravar o máximo do Android."
+                    android:text="Escolha as permissões e os ajustes que fazem sentido para você."
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 

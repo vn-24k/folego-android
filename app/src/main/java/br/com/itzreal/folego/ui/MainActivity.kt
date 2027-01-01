@@ -644,7 +644,7 @@ class MainActivity : AppCompatActivity() {
                     return@post
                 }
                 txtAdvancedDiagnostics.text = buildString {
-                    appendLine("Throttling térmico: ${diag.throttlingLabel} (nível ${diag.throttlingLevel})")
+                    appendLine("Throttling térmico: ${diag.throttlingLabel}${if (diag.throttlingLevel >= 0) " (nível ${diag.throttlingLevel})" else ""}")
                     if (diag.zones.isNotEmpty()) {
                         appendLine()
                         appendLine("Zonas térmicas mais quentes:")
@@ -653,7 +653,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     appendLine()
-                    appendLine("Wakelocks ativos reportados: ${diag.activeWakelocksCount}")
+                    appendLine("Wakelocks ativos reportados: ${diag.activeWakelocksCount.takeIf { it >= 0 }?.toString() ?: "Indisponível"}")
                     if (diag.wakelockHighlights.isNotEmpty()) {
                         diag.wakelockHighlights.forEach { wl -> appendLine("• $wl") }
                     }

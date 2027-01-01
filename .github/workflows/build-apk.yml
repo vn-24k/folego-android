@@ -63,6 +63,10 @@ jobs:
 
   smoke:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 34]
     runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
@@ -78,22 +82,23 @@ jobs:
       - name: Open app and inspect tabs
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           disable-animations: true
           script: |
-            curl -fsSL --retry 3 -o /tmp/folego-previous.apk https://github.com/vn-24k/folego-android/releases/download/v1.2.0/Folego-v1.2.0.apk
+            curl -fsSL --retry 3 -o /tmp/folego-previous.apk https://github.com/vn-24k/folego-android/releases/download/v2.0.0/Folego-v2.0.0.apk
             adb install /tmp/folego-previous.apk
             adb install -r outputs/apk/release/app-release.apk
-            adb shell dumpsys package br.com.itzreal.folego | grep 'versionName=2.0.0'
+            adb shell dumpsys package br.com.itzreal.folego | grep 'versionName=2.1.0'
             adb uninstall br.com.itzreal.folego
             adb install outputs/apk/debug/app-debug.apk
+            python3 .github/scripts/check-shell-readings.py
             adb shell am start -W -n br.com.itzreal.folego/.ui.MainActivity
             python3 .github/scripts/check-tabs.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Android-screens
+          name: Android-screens-${{ matrix.api }}
           path: |
             *.png
             *.xml

@@ -19,6 +19,19 @@ def inspect(name, expected):
     assert expected in nodes, (expected, sorted(nodes))
     return nodes
 
+def locate_resource(resource_id):
+    for _ in range(6):
+        adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+        data = adb("exec-out", "cat", "/sdcard/window.xml")
+        for node in ET.fromstring(data).iter():
+            if node.get("resource-id", "").split("/")[-1] == resource_id:
+                return node
+        display = adb("shell", "wm", "size").decode("utf-8")
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", display)[-1])
+        adb("shell", "input", "swipe", str(width // 2), str(int(height * 0.8)), str(width // 2), str(int(height * 0.35)), "400")
+        time.sleep(1)
+    raise AssertionError("Elemento não encontrado: " + resource_id)
+
 nodes = inspect("home", "insightTitle")
 for name, expected in [("apps", "txtAppsSubtitle"), ("health", "chartTemp"), ("settings", "tabSettings")]:
     bounds = nodes["nav_" + name].attrib["bounds"]
@@ -31,8 +44,9 @@ bounds = nodes["nav_home"].attrib["bounds"]
 x1, y1, x2, y2 = map(int, re.findall(r"\d+", bounds))
 adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 # Open manual diagnostics.
-nodes = inspect("home_diagnostics", "btnDetailedDiagnosis")
-bounds = nodes["btnDetailedDiagnosis"].attrib["bounds"]
+time.sleep(2)
+node = locate_resource("btnDetailedDiagnosis")
+bounds = node.attrib["bounds"]
 x1, y1, x2, y2 = map(int, re.findall(r"\d+", bounds))
 adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 time.sleep(2)

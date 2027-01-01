@@ -330,13 +330,8 @@ class FolegoShellService : IShellService.Stub {
     override fun getRunAnyInBackground(packageName: String?): String {
         val pkg = packageName?.trim().orEmpty()
         if (!isValidPackageName(pkg)) return ""
-        val out = exec(arrayOf("cmd", "appops", "get", pkg, "RUN_ANY_IN_BACKGROUND")).stdout.trim()
-        return when {
-            out.contains("ignore", ignoreCase = true) -> "ignore"
-            out.contains("deny", ignoreCase = true) -> "deny"
-            out.contains("allow", ignoreCase = true) -> "allow"
-            else -> "default"
-        }
+        val result = exec(arrayOf("cmd", "appops", "get", pkg, "RUN_ANY_IN_BACKGROUND"))
+        return AppOpReadParser.parse(result.exitCode, result.stdout)
     }
 
     override fun setPackageSuspended(packageName: String?, suspended: Boolean): Boolean {

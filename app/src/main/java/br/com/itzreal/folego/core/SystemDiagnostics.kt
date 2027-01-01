@@ -23,7 +23,7 @@ object SystemDiagnostics {
         "Temperature\\{mValue=([\\-0-9.]+),\\s*mType=(\\d+),\\s*mName=([^,]+),\\s*mStatus=(\\d+)\\}"
     )
     private val PSI_AVG10_REGEX = Regex("some\\s+avg10=([0-9.]+)")
-    private val WAKELOCK_COUNT_REGEX = Regex("size=(\\d+)")
+    private val WAKELOCK_COUNT_REGEX = Regex("Wake Locks:\\s*size=(\\d+)", RegexOption.IGNORE_CASE)
     private val WAKELOCK_LINE_REGEX = Regex("PARTIAL_WAKE_LOCK\\s+'([^']+)'")
 
     /**
@@ -81,7 +81,7 @@ object SystemDiagnostics {
     }
 
     fun parseThermalDiagnostics(thermalRaw: String, wakelocksRaw: String): ThermalDiagnostics {
-        val statusCode = THERMAL_STATUS_REGEX.find(thermalRaw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val statusCode = THERMAL_STATUS_REGEX.find(thermalRaw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
         val throttlingLabel = when (statusCode) {
             0 -> "Sem limitação"
             1 -> "Leve"
@@ -89,7 +89,8 @@ object SystemDiagnostics {
             3 -> "Severa"
             4 -> "Crítica"
             5 -> "Emergência"
-            else -> "Desligamento"
+            6 -> "Desligamento"
+            else -> "Indisponível"
         }
 
         val zones = mutableListOf<ThermalZoneReading>()
@@ -109,7 +110,7 @@ object SystemDiagnostics {
         val sortedZones = zones.sortedByDescending { it.tempC }.take(6)
 
         val countMatch = WAKELOCK_COUNT_REGEX.find(wakelocksRaw)
-        val count = countMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val count = countMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
         val highlights = WAKELOCK_LINE_REGEX.findAll(wakelocksRaw)
             .map { it.groupValues[1].trim() }
             .filter { it.isNotBlank() }
