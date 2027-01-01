@@ -23,3 +23,21 @@ for name, args in [
     if result.returncode != 0 or not result.stdout.strip():
         raise AssertionError(f"{name} read failed: {result.stderr}")
     print(f"{name} returned output")
+
+# The emulator app is disposable. Verify the same reversible AppOps commands used by Fôlego.
+package = "br.com.itzreal.folego"
+try:
+    changed = shell("cmd", "appops", "set", package, "RUN_ANY_IN_BACKGROUND", "ignore")
+    if changed.returncode != 0:
+        raise AssertionError("Could not set emulator AppOp: " + changed.stderr)
+    current = shell("cmd", "appops", "get", package, "RUN_ANY_IN_BACKGROUND")
+    if current.returncode != 0 or not re.search(r"(?im)^\s*RUN_ANY_IN_BACKGROUND:\s*ignore\b", current.stdout):
+        raise AssertionError("Emulator did not report the temporary setting: " + current.stdout)
+finally:
+    restored = shell("cmd", "appops", "set", package, "RUN_ANY_IN_BACKGROUND", "default")
+    if restored.returncode != 0:
+        raise AssertionError("Could not restore emulator AppOp: " + restored.stderr)
+restored_state = shell("cmd", "appops", "get", package, "RUN_ANY_IN_BACKGROUND")
+if restored_state.returncode != 0 or not restored_state.stdout.strip().lower().startswith("no operations."):
+    raise AssertionError("Default emulator AppOp was not restored: " + restored_state.stdout)
+print("Emulator AppOp changed and restored")
