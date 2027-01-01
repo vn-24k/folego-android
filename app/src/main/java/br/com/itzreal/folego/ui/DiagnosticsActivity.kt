@@ -21,6 +21,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import br.com.itzreal.folego.R
 import br.com.itzreal.folego.core.DeviceTelemetry
+import br.com.itzreal.folego.core.OptimizerEngine
+import br.com.itzreal.folego.core.ShizukuBridge
+import br.com.itzreal.folego.data.OptimizationStore
 import com.google.android.material.button.MaterialButton
 import java.io.File
 import java.security.MessageDigest
@@ -61,6 +64,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
         addAction("Medir agora e salvar no histórico") { runTask { measureAndSave() } }
         addAction("Histórico de medições") { runTask { database.history() } }
+        addAction("Aplicativos e temperatura avançada") { runTask { advanced() } }
         addAction("Rede e processador") { runTask { networkAndCpu() } }
         addAction("Analisar uma pasta") { chooseFolder.launch(null) }
         addAction("Voltar") { finish() }
@@ -110,6 +114,25 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine("\nCOMPARAÇÃO")
             appendLine(previous ?: "Esta é a primeira medição salva. Faça outra mais tarde para comparar.")
             appendLine("As leituras mostram condições de momentos diferentes e não provam que uma ação causou mudanças.")
+        }
+    }
+
+    private fun advanced(): String {
+        if (ShizukuBridge.getService(this) == null) return "Conecte o Shizuku nas configurações do Fôlego para consultar dados avançados."
+        val engine = OptimizerEngine(this, OptimizationStore(this))
+        val processes = engine.fetchProcessMetrics()
+        val thermal = engine.fetchThermalDiagnostics()
+        return buildString {
+            appendLine("APLICATIVOS OBSERVADOS")
+            if (processes.isEmpty()) appendLine("Nenhuma leitura de processos disponível neste momento.")
+            processes.take(10).forEach {
+                appendLine("• ${it.label}: ${it.cpuPercent}% de CPU • ${String.format(Locale("pt", "BR"), "%.0f", it.rssMb)} MB${if (it.isProtected) " • protegido" else ""}")
+            }
+            appendLine("Amostra instantânea, sujeita às permissões e ao formato de saída do aparelho. A lista não inclui todos os processos do Linux ou aplicativos protegidos.")
+            appendLine("\nSENSORES TÉRMICOS")
+            if (thermal == null || thermal.zones.isEmpty()) appendLine("Zonas térmicas indisponíveis.")
+            else thermal.zones.take(8).forEach { appendLine("• ${it.type} (${it.name}): ${DeviceTelemetry.formatTemp(it.tempC)}") }
+            appendLine("Confira a aba Saúde para outras leituras disponíveis.")
         }
     }
 
@@ -171,7 +194,12 @@ class DiagnosticsActivity : AppCompatActivity() {
         val candidates = items.filter { it.size in 1..(20L * 1024 * 1024) }.groupBy { it.size }.values.filter { it.size > 1 }.flatten().take(100)
         val hashes = mutableMapOf<String, MutableList<String>>()
         var failures = 0
+        var bytesBudget = 200L * 1024 * 1024
+        var checked = 0
         candidates.forEach { item ->
+            if (item.size > bytesBudget) return@forEach
+            bytesBudget -= item.size
+            checked++
             val hash = runCatching {
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(item.uri)?.use { stream ->
@@ -191,7 +219,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             val duplicates = hashes.values.filter { it.size > 1 }
             if (duplicates.isEmpty()) appendLine("Nenhum encontrado entre os arquivos verificados.")
             duplicates.take(10).forEach { appendLine("• ${it.joinToString(" / ")}") }
-            appendLine("Conferidos ${candidates.size - failures} candidatos de até 20 MB, com limite de 100 arquivos. ${if (failures > 0) "$failures não puderam ser lidos." else ""}")
+            appendLine("Conferidos ${checked - failures} candidatos de até 20 MB, com limite de 100 arquivos e 200 MB no total. ${if (failures > 0) "$failures não puderam ser lidos." else ""}")
             appendLine("Nenhum arquivo foi alterado ou apagado.")
         }
     }

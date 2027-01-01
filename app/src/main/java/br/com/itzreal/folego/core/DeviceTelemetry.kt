@@ -67,7 +67,7 @@ object DeviceTelemetry {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val rawCurrent = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         val currentMa = if (rawCurrent != null && rawCurrent != Int.MIN_VALUE && rawCurrent != 0) {
-            if (kotlin.math.abs(rawCurrent) > 10_000) rawCurrent / 1000 else rawCurrent
+            rawCurrent / 1000 // Android informa esta propriedade em microampères.
         } else null
 
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

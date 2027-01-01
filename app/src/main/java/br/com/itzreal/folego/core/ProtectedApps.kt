@@ -30,6 +30,12 @@ object ProtectedApps {
         "com.android.bluetooth"
     )
 
+    // Aplicativos centrais da estação de trabalho mantidos protegidos em cada abertura.
+    val WORK_ESSENTIALS = setOf(
+        "com.termux", "com.termux.api", "moe.shizuku.privileged.api",
+        "com.oasisfeng.island", "com.whatsapp", "com.whatsapp.w4b"
+    )
+
     // Padrões de apps essenciais que vêm pré-protegidos na primeira abertura (o usuário pode alterar).
     private val DEFAULT_SAFE_KEYWORDS = listOf(
         "whatsapp",
@@ -92,6 +98,7 @@ object ProtectedApps {
         val launcher = getDefaultLauncherPackage(context)
         if (saved != null) {
             return saved.toMutableSet().apply {
+                addAll(WORK_ESSENTIALS)
                 add(context.packageName)
                 add("moe.shizuku.privileged.api")
                 if (!launcher.isNullOrBlank()) add(launcher)
@@ -99,7 +106,7 @@ object ProtectedApps {
         }
 
         val pm = context.packageManager
-        val initial = mutableSetOf<String>()
+        val initial = WORK_ESSENTIALS.toMutableSet()
         initial.add(context.packageName)
         initial.add("moe.shizuku.privileged.api")
         if (!launcher.isNullOrBlank()) initial.add(launcher)

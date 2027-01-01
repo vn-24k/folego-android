@@ -1045,6 +1045,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleAppProtection(entry: AppEntry) {
         if (isBusy) return
+        if (entry.packageName in ProtectedApps.WORK_ESSENTIALS || ProtectedApps.isHardBlocked(entry.packageName)) {
+            Toast.makeText(this, "Este aplicativo essencial permanece protegido.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val protectedSet = ProtectedApps.getOrInitProtected(this, store)
         val nowProtected = if (entry.packageName in protectedSet) {
             protectedSet.remove(entry.packageName)
