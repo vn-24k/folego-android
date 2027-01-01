@@ -446,7 +446,8 @@ class MainActivity : AppCompatActivity() {
             txtSwapSub.text = "Swap / ZRAM"
         }
 
-        txtSlopeValue.text = SystemDiagnostics.formatSlope(slope)
+        txtSlopeValue.text = if (slope == null) "—" else SystemDiagnostics.formatSlope(slope)
+        txtSlopeValue.contentDescription = "Tendência térmica: ${SystemDiagnostics.formatSlope(slope)}"
         txtSlopeValue.setTextColor(
             ContextCompat.getColor(
                 this,
