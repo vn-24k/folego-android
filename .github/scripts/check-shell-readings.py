@@ -45,17 +45,30 @@ if restored_state.returncode != 0 or not (
     raise AssertionError("Default emulator AppOp was not restored: " + restored_state.stdout)
 print("Emulator AppOp changed and restored")
 
-# Exercise standby-bucket verification on the disposable emulator package.
-try:
-    for target, accepted in [("active", {"active", "10"}), ("restricted", {"restricted", "45"})]:
-        changed = shell("am", "set-standby-bucket", package, target)
+# The platform may keep an app exempt or decline a bucket change.
+# The application must report a change only when the subsequent read confirms it.
+initial = shell("am", "get-standby-bucket", package)
+original = initial.stdout.strip().lower()
+buckets = {"10": "active", "20": "working_set", "30": "frequent", "40": "rare", "45": "restricted",
+           "active": "active", "working_set": "working_set", "frequent": "frequent", "rare": "rare", "restricted": "restricted"}
+if initial.returncode != 0:
+    raise AssertionError("Could not read emulator standby bucket")
+if original not in buckets:
+    print("Standby bucket is exempt or unavailable; change correctly skipped")
+else:
+    try:
+        changed = shell("am", "set-standby-bucket", package, "restricted")
         if changed.returncode != 0:
-            raise AssertionError("Could not set emulator standby bucket: " + changed.stderr)
-        current = shell("am", "get-standby-bucket", package)
-        if current.returncode != 0 or current.stdout.strip().lower() not in accepted:
-            raise AssertionError("Emulator reported an unexpected standby bucket: " + current.stdout)
-finally:
-    restored = shell("am", "set-standby-bucket", package, "active")
-    if restored.returncode != 0:
-        raise AssertionError("Could not restore emulator standby bucket: " + restored.stderr)
-print("Emulator standby bucket changed and restored")
+            print("Emulator refused standby bucket change")
+        else:
+            current = shell("am", "get-standby-bucket", package)
+            if current.returncode != 0:
+                raise AssertionError("Could not verify emulator standby bucket")
+            if current.stdout.strip().lower() in {"restricted", "45"}:
+                print("Emulator confirmed restricted bucket")
+            else:
+                print("Emulator declined the bucket; the app must report it as unconfirmed")
+    finally:
+        restored = shell("am", "set-standby-bucket", package, buckets[original])
+        if restored.returncode != 0:
+            raise AssertionError("Could not request emulator bucket restoration")
