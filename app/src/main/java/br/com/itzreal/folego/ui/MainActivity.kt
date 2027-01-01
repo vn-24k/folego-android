@@ -294,6 +294,10 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
+        findViewById<View>(R.id.btnDetailedDiagnosis).setOnClickListener {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        }
+
         cardTurboBanner.setOnClickListener { handleShizukuAction() }
         findViewById<View>(R.id.cardHomeSummary).setOnClickListener {
             bottomNav.selectedItemId = R.id.nav_apps
@@ -318,7 +322,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(id).setOnClickListener {
                 store.setPreferredGameRefreshRate(rate)
                 refreshPreferencesUi()
-                Toast.makeText(this, "Preferência salva para a próxima ativação de Jogo / Foco.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Preferência salva para a próxima ativação de Foco.", Toast.LENGTH_SHORT).show()
             }
         }
         findViewById<View>(R.id.btnQuickCool).setOnClickListener { runAction("cool") }
@@ -915,7 +919,7 @@ class MainActivity : AppCompatActivity() {
         val hz = store.getPreferredGameRefreshRate()
         gameRates.forEach { (id, rate) -> highlight(id, rate == hz) }
         val rateLabel = if (hz == 0f) "Automática" else "${hz.toInt()} Hz"
-        findViewById<TextView>(R.id.txtPrefGameHz).text = "Jogo / Foco • $rateLabel"
+        findViewById<TextView>(R.id.txtPrefGameHz).text = "Foco • $rateLabel"
         val prefAnim = store.getPreferredAnimationScale()
         val threshold = store.getThermalAlertThresholdC()
         txtPrefAnim.text = "Fluidez preferida no botão principal: ${OptimizerEngine.formatScale(prefAnim)}"

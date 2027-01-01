@@ -1,0 +1,225 @@
+package br.com.itzreal.folego.ui
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.TrafficStats
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.DocumentsContract
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import br.com.itzreal.folego.R
+import br.com.itzreal.folego.core.DeviceTelemetry
+import com.google.android.material.button.MaterialButton
+import java.io.File
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/** Consultas explícitas e somente leitura. Histórico privado no dispositivo. */
+class DiagnosticsActivity : AppCompatActivity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var output: TextView
+    private lateinit var database: ReadingStore
+    private var lastBytes: Long? = null
+    private var lastNanos: Long? = null
+    private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runTask { scanFolder(uri) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        database = ReadingStore(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(32))
+        }
+        content.addView(TextView(this).apply { text = "Diagnóstico"; textSize = 28f; setTextColor(getColor(R.color.text_primary)) })
+        content.addView(TextView(this).apply {
+            text = "Medições no aparelho, quando você solicitar. Os resultados dependem do Android e dos sensores disponíveis."
+            textSize = 14f; setPadding(0, dp(6), 0, dp(14)); setTextColor(getColor(R.color.text_secondary))
+        })
+        fun addAction(label: String, action: () -> Unit) {
+            content.addView(MaterialButton(this).apply {
+                text = label
+                isAllCaps = false
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        addAction("Medir agora e salvar no histórico") { runTask { measureAndSave() } }
+        addAction("Histórico de medições") { runTask { database.history() } }
+        addAction("Rede e processador") { runTask { networkAndCpu() } }
+        addAction("Analisar uma pasta") { chooseFolder.launch(null) }
+        addAction("Voltar") { finish() }
+        output = TextView(this).apply {
+            text = "Escolha uma análise para começar."
+            textSize = 15f; setTextColor(getColor(R.color.text_primary))
+            setPadding(dp(16), dp(16), dp(16), dp(16)); setBackgroundResource(R.drawable.bg_card)
+            setTextIsSelectable(true)
+        }
+        content.addView(output, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun runTask(action: () -> String) {
+        output.text = "Analisando…"
+        worker.execute {
+            val result = runCatching(action).getOrElse { "Não foi possível concluir a análise. ${it.localizedMessage.orEmpty()}" }
+            runOnUiThread { if (!isFinishing && !isDestroyed) output.text = result }
+        }
+    }
+
+    private fun measureAndSave(): String {
+        val snapshot = DeviceTelemetry.captureSnapshot(this)
+        val previous = database.latest()
+        database.save(snapshot)
+        val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val charge = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).takeIf { it > 0 && it != Long.MIN_VALUE }
+        val temp = if (snapshot.batteryTempC > 0) DeviceTelemetry.formatTemp(snapshot.batteryTempC) else "Indisponível"
+        val current = snapshot.currentMa?.let { "$it mA (sinal depende do aparelho)" } ?: "Indisponível"
+        val psi = snapshot.psiSomeAvg10?.let { String.format(Locale("pt", "BR"), "%.1f%% nos últimos 10 s", it) } ?: "Indisponível"
+        return buildString {
+            appendLine("MEDIÇÃO ATUAL")
+            appendLine("Bateria: ${snapshot.batteryLevel}% • ${snapshot.chargeSource}")
+            appendLine("Temperatura da bateria: $temp")
+            appendLine("Estado informado pelo Android: ${snapshot.batteryHealth}")
+            appendLine("Corrente: $current")
+            appendLine("Carga estimada restante: ${charge?.let { "${it / 1000} mAh" } ?: "Indisponível"}")
+            appendLine("Ciclos e capacidade original: indisponíveis quando o fabricante não fornece dados confiáveis.")
+            appendLine("\nMEMÓRIA E ESPAÇO")
+            appendLine("RAM livre: ${DeviceTelemetry.formatBytesCompact(snapshot.ramAvailableBytes)} de ${DeviceTelemetry.formatBytesCompact(snapshot.ramTotalBytes)}")
+            appendLine("Swap em uso: ${snapshot.swapUsedMb} de ${snapshot.swapTotalMb} MB")
+            appendLine("Espera por memória: $psi")
+            appendLine("Armazenamento livre: ${DeviceTelemetry.formatBytesCompact(snapshot.storageFreeBytes)}")
+            if (snapshot.isLowMemory) appendLine("O Android sinalizou pouca memória. Salve seu trabalho e confira os aplicativos em uso.")
+            appendLine("\nCOMPARAÇÃO")
+            appendLine(previous ?: "Esta é a primeira medição salva. Faça outra mais tarde para comparar.")
+            appendLine("As leituras mostram condições de momentos diferentes e não provam que uma ação causou mudanças.")
+        }
+    }
+
+    private fun networkAndCpu(): String {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val kind = when {
+            caps == null -> "Sem conexão ativa detectada"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Rede móvel"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Outra conexão"
+        }
+        val total = TrafficStats.getTotalRxBytes() + TrafficStats.getTotalTxBytes()
+        val now = android.os.SystemClock.elapsedRealtimeNanos()
+        val oldBytes = lastBytes
+        val oldNanos = lastNanos
+        val speed = if (total >= 0 && oldBytes != null && oldNanos != null && total >= oldBytes && now > oldNanos) {
+            val bytes = (total - oldBytes).toDouble() / ((now - oldNanos) / 1e9)
+            "${DeviceTelemetry.formatBytesCompact(bytes.toLong())}/s desde a última consulta"
+        } else "Consulte novamente após algum tempo para calcular a média."
+        if (total >= 0) { lastBytes = total; lastNanos = now }
+        val frequencies = (0..31).mapNotNull { i ->
+            val khz = runCatching { File("/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq").readText().trim().toLong() }.getOrNull()
+            khz?.let { "Núcleo $i: ${it / 1000} MHz" }
+        }
+        return buildString {
+            appendLine("REDE")
+            appendLine(kind)
+            appendLine(if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) "Internet validada pelo Android" else "Internet não validada pelo Android")
+            appendLine("Tráfego total: $speed")
+            appendLine("Consumo por aplicativo depende de acesso de uso e das informações fornecidas pelo Android.")
+            appendLine("\nPROCESSADOR")
+            appendLine(if (frequencies.isEmpty()) "Frequências indisponíveis neste aparelho." else frequencies.joinToString("\n"))
+            appendLine("A frequência varia com a carga e não identifica sozinha a causa de lentidão.")
+        }
+    }
+
+    private fun scanFolder(tree: Uri): String {
+        data class Item(val name: String, val size: Long, val uri: Uri)
+        val items = mutableListOf<Item>()
+        val pending = ArrayDeque<String>()
+        pending.add(DocumentsContract.getTreeDocumentId(tree))
+        var truncated = false
+        while (pending.isNotEmpty() && items.size < 1000) {
+            val id = pending.removeFirst()
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
+            contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { cursor ->
+                while (cursor.moveToNext() && items.size < 1000) {
+                    val childId = cursor.getString(0) ?: continue
+                    val name = cursor.getString(1) ?: "Sem nome"
+                    if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (pending.size < 200) pending.add(childId) else truncated = true
+                    } else items.add(Item(name, if (cursor.isNull(3)) -1 else cursor.getLong(3), DocumentsContract.buildDocumentUriUsingTree(tree, childId)))
+                }
+            }
+        }
+        if (pending.isNotEmpty() || items.size >= 1000) truncated = true
+        val candidates = items.filter { it.size in 1..(20L * 1024 * 1024) }.groupBy { it.size }.values.filter { it.size > 1 }.flatten().take(100)
+        val hashes = mutableMapOf<String, MutableList<String>>()
+        var failures = 0
+        candidates.forEach { item ->
+            val hash = runCatching {
+                val digest = MessageDigest.getInstance("SHA-256")
+                contentResolver.openInputStream(item.uri)?.use { stream ->
+                    val buffer = ByteArray(65536)
+                    while (true) { val n = stream.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                    digest.digest().joinToString("") { "%02x".format(it) }
+                } ?: error("Arquivo inacessível")
+            }.getOrNull()
+            if (hash == null) failures++ else hashes.getOrPut("${item.size}:$hash") { mutableListOf() }.add(item.name)
+        }
+        return buildString {
+            appendLine("PASTA SELECIONADA")
+            appendLine("${items.size} arquivos listados${if (truncated) " (limite atingido)" else ""}.")
+            appendLine("\nMAIORES ARQUIVOS")
+            items.filter { it.size >= 0 }.sortedByDescending { it.size }.take(10).forEach { appendLine("• ${it.name} — ${DeviceTelemetry.formatBytesCompact(it.size)}") }
+            appendLine("\nPOSSÍVEIS DUPLICADOS")
+            val duplicates = hashes.values.filter { it.size > 1 }
+            if (duplicates.isEmpty()) appendLine("Nenhum encontrado entre os arquivos verificados.")
+            duplicates.take(10).forEach { appendLine("• ${it.joinToString(" / ")}") }
+            appendLine("Conferidos ${candidates.size - failures} candidatos de até 20 MB, com limite de 100 arquivos. ${if (failures > 0) "$failures não puderam ser lidos." else ""}")
+            appendLine("Nenhum arquivo foi alterado ou apagado.")
+        }
+    }
+
+    override fun onDestroy() {
+        worker.shutdown()
+        super.onDestroy()
+    }
+}
+
+private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego_readings.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) { db.execSQL("CREATE TABLE readings (time INTEGER NOT NULL, temp REAL, battery INTEGER, ram INTEGER, storage INTEGER)") }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    fun save(s: br.com.itzreal.folego.data.DeviceSnapshot) {
+        writableDatabase.insertOrThrow("readings", null, ContentValues().apply {
+            put("time", s.timestampMs); if (s.batteryTempC > 0) put("temp", s.batteryTempC) else putNull("temp")
+            put("battery", s.batteryLevel); put("ram", s.ramAvailableBytes); put("storage", s.storageFreeBytes)
+        })
+    }
+    fun latest(): String? = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 1", null).use { c -> if (c.moveToFirst()) format(c) else null }
+    fun history(): String = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 30", null).use { c ->
+        val rows = mutableListOf<String>()
+        while (c.moveToNext()) rows.add(format(c))
+        if (rows.isEmpty()) "Nenhuma medição salva ainda." else "ÚLTIMAS MEDIÇÕES\n\n" + rows.joinToString("\n\n")
+    }
+    private fun format(c: android.database.Cursor): String {
+        val date = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date(c.getLong(0)))
+        val temp = if (c.isNull(1)) "temperatura indisponível" else DeviceTelemetry.formatTemp(c.getFloat(1))
+        return "$date • $temp • bateria ${c.getInt(2)}%\nRAM livre ${DeviceTelemetry.formatBytesCompact(c.getLong(3))} • espaço livre ${DeviceTelemetry.formatBytesCompact(c.getLong(4))}"
+    }
+}

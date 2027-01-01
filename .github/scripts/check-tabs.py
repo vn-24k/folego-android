@@ -25,3 +25,17 @@ for name, expected in [("apps", "txtAppsSubtitle"), ("health", "chartTemp"), ("s
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", bounds))
     adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
     nodes = inspect(name, expected)
+
+# Return to the home tab before checking diagnostics.
+bounds = nodes["nav_home"].attrib["bounds"]
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", bounds))
+adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+# Open manual diagnostics.
+nodes = inspect("home_diagnostics", "btnDetailedDiagnosis")
+bounds = nodes["btnDetailedDiagnosis"].attrib["bounds"]
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", bounds))
+adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+time.sleep(2)
+adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+xml = adb("exec-out", "cat", "/sdcard/window.xml")
+assert "Medir agora e salvar no histórico" in xml.decode("utf-8")

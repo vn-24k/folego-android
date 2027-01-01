@@ -72,6 +72,13 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDetailedDiagnosis"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Abrir diagnóstico completo" />
+
                 <!-- Banner de status Turbo (Shizuku) -->
                 <LinearLayout
                     android:id="@+id/cardTurboBanner"
@@ -456,7 +463,7 @@
                         android:paddingHorizontal="8dp"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
-                        android:text="Jogo / Foco"
+                        android:text="Foco"
                         android:textSize="12sp"
                         app:cornerRadius="14dp" />
                 </LinearLayout>
@@ -1272,7 +1279,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
-                        android:text="Taxa da tela no Modo Jogo: 90 Hz"
+                        android:text="Taxa da tela no Modo Foco: 90 Hz"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 

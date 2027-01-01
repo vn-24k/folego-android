@@ -127,7 +127,7 @@ data class ProfileRollbackSnapshot(
 
 enum class AppProfile(val id: String, val label: String, val subtitle: String) {
     DAILY("daily", "Dia a Dia", "Equilíbrio e fluidez"),
-    GAME("game", "Jogo / Foco", "Desempenho máximo"),
+    GAME("game", "Foco", "Desempenho máximo"),
     COOL_CHARGE("cool_charge", "Frio / Carga", "Baixo calor e carga"),
     RESCUE("rescue", "Resgate RAM", "Alívio de Swap/ZRAM");
 

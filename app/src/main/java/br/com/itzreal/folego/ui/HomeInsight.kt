@@ -18,7 +18,7 @@ class HomeInsight(activity: Activity) {
         val state = advise(snapshot.batteryTempC, limit, snapshot.isLowMemory, snapshot.psiSomeAvg10)
         val (heading, message, color) = when (state) {
             DeviceAdvice.HOT -> Triple("Alerta térmico", "Pause tarefas pesadas. O modo Frio / Carga reduz o consumo da tela.", R.color.accent_hot)
-            DeviceAdvice.WARM -> Triple("Perto do alerta", "Seu limite é de ${limit.toInt()} °C. Acompanhe a tendência antes de abrir um jogo.", R.color.accent_warm)
+            DeviceAdvice.WARM -> Triple("Perto do alerta", "Seu limite é de ${limit.toInt()} °C. Acompanhe a tendência antes de iniciar tarefas pesadas.", R.color.accent_warm)
             DeviceAdvice.MEMORY -> Triple("Pouca memória", "Salve o que estiver fazendo. O Resgate RAM pode encerrar aplicativos.", R.color.accent_warm)
             DeviceAdvice.PRESSURE -> Triple("Espera por memória", "Houve atrasos nos últimos 10 segundos. Confira quais apps estão usando mais RAM.", R.color.accent_warm)
             DeviceAdvice.UNKNOWN -> Triple("Sem leitura térmica", "O aparelho não informou a temperatura da bateria.", R.color.text_secondary)

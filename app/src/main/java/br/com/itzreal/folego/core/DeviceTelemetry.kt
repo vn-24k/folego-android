@@ -58,11 +58,11 @@ object DeviceTelemetry {
             BatteryManager.BATTERY_HEALTH_DEAD -> "Desgastada"
             BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Sobretensão"
             BatteryManager.BATTERY_HEALTH_COLD -> "Fria"
-            else -> "Normal"
+            else -> "Indisponível"
         }
 
         val tech = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orEmpty()
-            .ifBlank { "Íons de lítio" }
+            .ifBlank { "Não informada" }
 
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val rawCurrent = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
