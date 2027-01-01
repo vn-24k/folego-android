@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.provider.DocumentsContract
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -30,6 +31,7 @@ import br.com.itzreal.folego.core.advise
 import br.com.itzreal.folego.core.DeviceTelemetry
 import br.com.itzreal.folego.core.OptimizerEngine
 import br.com.itzreal.folego.core.ShizukuBridge
+import br.com.itzreal.folego.core.StorageTrend
 import br.com.itzreal.folego.data.OptimizationStore
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -46,6 +48,9 @@ class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var output: TextView
     private lateinit var database: ReadingStore
     private lateinit var scroll: ScrollView
+    private lateinit var chart: HistoryChartView
+    private lateinit var chartLabel: TextView
+    private lateinit var chartButton: MaterialButton
     private var lastCpu: CpuCounters? = null
     private var lastBytes: Long? = null
     private var lastNanos: Long? = null
@@ -81,8 +86,24 @@ class DiagnosticsActivity : AppCompatActivity() {
             setTextIsSelectable(true)
         }
         content.addView(output, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(16) })
+        chartLabel = TextView(this).apply {
+            visibility = View.GONE; textSize = 14f; setTextColor(getColor(R.color.text_secondary))
+        }
+        chart = HistoryChartView(this).apply {
+            visibility = View.GONE
+            setBackgroundResource(R.drawable.bg_card)
+            onSelection = { chartLabel.text = it }
+        }
+        chartButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            visibility = View.GONE
+            text = "Alterar gráfico • Temperatura"
+            setOnClickListener { chart.mode = (chart.mode + 1) % 4; text = "Alterar gráfico • ${chart.modeName}"; chartLabel.text = "Toque em um ponto do gráfico." }
+        }
+        content.addView(chartLabel)
+        content.addView(chart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190)))
+        content.addView(chartButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         content.addView(TextView(this).apply { text = "Explorar o aparelho"; textSize = 18f; setTextColor(getColor(R.color.text_primary)); setPadding(0, dp(4), 0, dp(6)) })
-        addAction("Histórico de medições") { runTask { database.history() } }
+        addAction("Histórico de medições") { showHistory() }
         addAction("Apagar histórico de medições") {
             MaterialAlertDialogBuilder(this).setTitle("Apagar medições?")
                 .setMessage("As medições salvas nesta tela serão removidas. O histórico de otimizações será preservado.")
@@ -102,7 +123,29 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    private fun showHistory() {
+        output.text = "Carregando histórico…"
+        worker.execute {
+            val result = runCatching { database.history() to database.points() }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    val pair = result.getOrNull()
+                    output.text = pair?.first ?: "Não foi possível ler o histórico."
+                    chart.readings = pair?.second.orEmpty()
+                    chart.visibility = if (chart.readings.isNotEmpty()) View.VISIBLE else View.GONE
+                    chartLabel.visibility = chart.visibility
+                    chartButton.visibility = chart.visibility
+                    chartLabel.text = "Toque em um ponto do gráfico."
+                    scroll.post { scroll.smoothScrollTo(0, output.top) }
+                }
+            }
+        }
+    }
+
     private fun runTask(action: () -> String) {
+        chart.visibility = View.GONE
+        chartLabel.visibility = View.GONE
+        chartButton.visibility = View.GONE
         output.text = "Analisando…"
         worker.execute {
             val result = runCatching(action).getOrElse { "Não foi possível concluir a análise. ${it.localizedMessage.orEmpty()}" }
@@ -118,6 +161,7 @@ class DiagnosticsActivity : AppCompatActivity() {
     private fun measureAndSave(): String {
         val snapshot = DeviceTelemetry.captureSnapshot(this)
         val previous = database.compare(snapshot)
+        val storageTrend = database.storageTrend(snapshot)
         database.save(snapshot)
         val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val charge = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).takeIf { it > 0 && it != Long.MIN_VALUE }
@@ -152,6 +196,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine("Swap em uso: ${snapshot.swapUsedMb} de ${snapshot.swapTotalMb} MB")
             appendLine("Espera por memória: $psi")
             appendLine("Armazenamento livre: ${DeviceTelemetry.formatBytesCompact(snapshot.storageFreeBytes)}")
+            appendLine(storageTrend)
             if (snapshot.isLowMemory) appendLine("O Android sinalizou pouca memória. Salve seu trabalho e confira os aplicativos em uso.")
             appendLine("\nORIENTAÇÃO")
             appendLine(recommendation)
@@ -384,11 +429,26 @@ private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego
             } else appendLine("A variação de bateria exige duas medições com pelo menos 15 minutos, ambas sem carregamento.")
         }
     }
+    fun storageTrend(s: br.com.itzreal.folego.data.DeviceSnapshot): String = readableDatabase.rawQuery("SELECT time, storage FROM readings ORDER BY time DESC LIMIT 29", null).use { c ->
+        var oldestTime = 0L
+        var oldestBytes = 0L
+        var count = 1
+        while (c.moveToNext()) { oldestTime = c.getLong(0); oldestBytes = c.getLong(1); count++ }
+        val days = StorageTrend.daysRemaining(oldestTime, oldestBytes, s.timestampMs, s.storageFreeBytes, count)
+        if (days == null) "Tendência de espaço indisponível. A estimativa exige três medições em pelo menos 24 horas e redução de espaço."
+        else if (days > 365) "Tendência de espaço: mais de um ano no ritmo observado, sujeito a mudanças."
+        else String.format(Locale("pt", "BR"), "No ritmo observado, o espaço livre duraria cerca de %.0f dias. Arquivos futuros e exclusões mudam essa projeção.", days)
+    }
     fun clear() { writableDatabase.delete("readings", null, null) }
-    fun history(): String = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 30", null).use { c ->
+    fun points(): List<ReadingPoint> = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 30", null).use { c ->
+        val points = mutableListOf<ReadingPoint>()
+        while (c.moveToNext()) points.add(ReadingPoint(c.getLong(0), if (c.isNull(1)) null else c.getFloat(1), if (c.isNull(2)) null else c.getInt(2), c.getLong(3), c.getLong(4)))
+        points.reversed()
+    }
+    fun history(): String = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 3", null).use { c ->
         val rows = mutableListOf<String>()
         while (c.moveToNext()) rows.add(format(c))
-        if (rows.isEmpty()) "Nenhuma medição salva ainda." else "ÚLTIMAS MEDIÇÕES\n\n" + rows.joinToString("\n\n")
+        if (rows.isEmpty()) "Nenhuma medição salva ainda." else "MEDIÇÕES MAIS RECENTES\n\n" + rows.joinToString("\n\n")
     }
     private fun format(c: android.database.Cursor): String {
         val date = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date(c.getLong(0)))
