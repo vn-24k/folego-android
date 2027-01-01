@@ -138,7 +138,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         val psi = snapshot.psiSomeAvg10?.let { String.format(Locale("pt", "BR"), "%.1f%% nos últimos 10 s", it) } ?: "Indisponível"
         return buildString {
             appendLine("MEDIÇÃO ATUAL")
-            appendLine("Bateria: ${snapshot.batteryLevel}% • ${snapshot.chargeSource}")
+            appendLine("Bateria: ${snapshot.batteryLevel.takeIf { it >= 0 }?.let { "$it%" } ?: "Indisponível"} • ${snapshot.chargeSource}")
             appendLine("Temperatura da bateria: $temp")
             appendLine("Estado informado pelo Android: ${snapshot.batteryHealth}")
             appendLine("Corrente: $current")
@@ -364,7 +364,9 @@ private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego
     fun save(s: br.com.itzreal.folego.data.DeviceSnapshot) {
         writableDatabase.insertOrThrow("readings", null, ContentValues().apply {
             put("time", s.timestampMs); if (s.batteryTempC > 0) put("temp", s.batteryTempC) else putNull("temp")
-            put("battery", s.batteryLevel); put("ram", s.ramAvailableBytes); put("storage", s.storageFreeBytes); put("charging", if (s.isCharging) 1 else 0)
+            if (s.batteryLevel >= 0) put("battery", s.batteryLevel) else putNull("battery")
+            put("ram", s.ramAvailableBytes); put("storage", s.storageFreeBytes)
+            if (s.chargeSource == "Indisponível") putNull("charging") else put("charging", if (s.isCharging) 1 else 0)
         })
     }
     fun compare(s: br.com.itzreal.folego.data.DeviceSnapshot): String? = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage,charging FROM readings ORDER BY time DESC LIMIT 1", null).use { c ->
@@ -376,7 +378,7 @@ private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego
             val ramDelta = (s.ramAvailableBytes - c.getLong(3)) / (1024 * 1024)
             appendLine("Variação de RAM livre: ${if (ramDelta > 0) "+" else ""}$ramDelta MB")
             val hours = (s.timestampMs - c.getLong(0)) / 3_600_000.0
-            if (hours >= 0.25 && !c.isNull(5) && c.getInt(5) == 0 && !s.isCharging && s.batteryLevel <= c.getInt(2)) {
+            if (hours >= 0.25 && !c.isNull(2) && s.batteryLevel >= 0 && !c.isNull(5) && c.getInt(5) == 0 && !s.isCharging && s.batteryLevel <= c.getInt(2)) {
                 val rate = (c.getInt(2) - s.batteryLevel) / hours
                 appendLine(String.format(Locale("pt", "BR"), "Queda média entre essas leituras: %.1f ponto percentual por hora. O uso e a carga podem ter variado no intervalo.", rate))
             } else appendLine("A variação de bateria exige duas medições com pelo menos 15 minutos, ambas sem carregamento.")
@@ -391,6 +393,7 @@ private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego
     private fun format(c: android.database.Cursor): String {
         val date = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date(c.getLong(0)))
         val temp = if (c.isNull(1)) "temperatura indisponível" else DeviceTelemetry.formatTemp(c.getFloat(1))
-        return "$date • $temp • bateria ${c.getInt(2)}%\nRAM livre ${DeviceTelemetry.formatBytesCompact(c.getLong(3))} • espaço livre ${DeviceTelemetry.formatBytesCompact(c.getLong(4))}"
+        val battery = if (c.isNull(2)) "indisponível" else "${c.getInt(2)}%"
+        return "$date • $temp • bateria $battery\nRAM livre ${DeviceTelemetry.formatBytesCompact(c.getLong(3))} • espaço livre ${DeviceTelemetry.formatBytesCompact(c.getLong(4))}"
     }
 }

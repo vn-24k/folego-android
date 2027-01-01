@@ -420,7 +420,7 @@ class MainActivity : AppCompatActivity() {
         insight.render(snap)
         refreshProfileUi()
         gaugeThermal.setTemperature(snap.batteryTempC)
-        txtChargeBadge.text = if (snap.isCharging) "⚡ ${snap.batteryLevel}%" else "${snap.batteryLevel}%"
+        txtChargeBadge.text = if (snap.batteryLevel < 0) "--" else if (snap.isCharging) "⚡ ${snap.batteryLevel}%" else "${snap.batteryLevel}%"
         txtRamValue.text = "${snap.ramUsedPercent}%"
         txtRamSub.text = "${DeviceTelemetry.formatBytesCompact(snap.ramAvailableBytes)} livres"
         txtStorageValue.text = DeviceTelemetry.formatBytesCompact(snap.storageFreeBytes)
@@ -486,7 +486,7 @@ class MainActivity : AppCompatActivity() {
         txtHealthDetails.text = buildString {
             appendLine("Temperatura da bateria: ${DeviceTelemetry.formatTemp(snap.batteryTempC)} (${DeviceTelemetry.thermalLabel(snap.batteryTempC)})")
             appendLine("Tendência térmica: ${SystemDiagnostics.formatSlope(slope)}")
-            appendLine("Nível e origem: ${snap.batteryLevel}% • ${snap.chargeSource}")
+            appendLine("Nível e origem: ${snap.batteryLevel.takeIf { it >= 0 }?.let { "$it%" } ?: "Indisponível"} • ${snap.chargeSource}")
             appendLine("Saúde reportada: ${snap.batteryHealth} • ${snap.batteryTech}")
             appendLine("Tensão: ${String.format(Locale("pt", "BR"), "%.2f V", snap.batteryVoltageV)}")
             appendLine("Corrente instantânea: $currentText")

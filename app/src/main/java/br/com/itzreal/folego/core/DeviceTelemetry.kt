@@ -28,7 +28,7 @@ object DeviceTelemetry {
         )
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val batteryPercent = if (level >= 0 && scale > 0) (level * 100) / scale else 0
+        val batteryPercent = if (level in 0..scale && scale > 0) (level * 100) / scale else -1
 
         val rawTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
         val tempC = rawTemp / 10f
@@ -45,7 +45,7 @@ object DeviceTelemetry {
             BatteryManager.BATTERY_PLUGGED_AC -> "Tomada"
             BatteryManager.BATTERY_PLUGGED_USB -> "USB"
             BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Sem fio"
-            else -> if (isCharging) "Carregando" else "Bateria"
+            else -> if (batteryIntent == null) "Indisponível" else if (isCharging) "Carregando" else "Bateria"
         }
 
         val healthInt = batteryIntent?.getIntExtra(
