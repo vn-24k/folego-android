@@ -73,6 +73,7 @@ class DiagnosticsActivity : AppCompatActivity() {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Apagar") { _, _ -> runTask { database.clear(); "Histórico de medições apagado." } }.show()
         }
+        addAction("Consumo de bateria por aplicativo") { runTask { batteryByApp() } }
         addAction("Processos do Termux") { runTask { termuxProcesses() } }
         addAction("Aplicativos e temperatura avançada") { runTask { advanced() } }
         addAction("Rede e processador") { runTask { networkAndCpu() } }
@@ -127,6 +128,27 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine("\nCOMPARAÇÃO")
             appendLine(previous ?: "Esta é a primeira medição salva. Faça outra mais tarde para comparar.")
             appendLine("As leituras mostram condições de momentos diferentes e não provam que uma ação causou mudanças.")
+        }
+    }
+
+    private fun batteryByApp(): String {
+        val service = ShizukuBridge.getService(this)
+            ?: return "Conecte o Shizuku nas configurações para consultar estimativas por aplicativo."
+        val raw = runCatching { service.batteryUseSummary }.getOrDefault("")
+        if (raw.isBlank()) return "O Android não forneceu uma estimativa de consumo por aplicativo neste formato."
+        return buildString {
+            appendLine("BATERIA POR APLICATIVO")
+            raw.lineSequence().take(15).forEach { line ->
+                val parts = line.split('|')
+                val uid = parts.getOrNull(0)?.toIntOrNull() ?: return@forEach
+                val amount = parts.getOrNull(1) ?: return@forEach
+                val packages = packageManager.getPackagesForUid(uid).orEmpty()
+                val label = packages.firstOrNull()?.let { pkg ->
+                    runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                } ?: "UID $uid"
+                appendLine("• $label${if (packages.size > 1) " e apps com UID compartilhado" else ""}: $amount mAh estimados")
+            }
+            appendLine("Estimativa do Android desde o último reinício das estatísticas de carga. O fabricante pode limitar ou omitir dados.")
         }
     }
 

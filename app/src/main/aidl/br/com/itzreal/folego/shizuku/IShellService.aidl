@@ -31,4 +31,5 @@ interface IShellService {
     boolean setPackageSuspended(String packageName, boolean suspended) = 26;
     String getSuspendedPackages() = 27;
     String getTermuxProcessSummary() = 28;
+    String getBatteryUseSummary() = 29;
 }

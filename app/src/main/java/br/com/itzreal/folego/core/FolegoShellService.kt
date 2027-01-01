@@ -67,6 +67,12 @@ class FolegoShellService : IShellService.Stub {
      * Retorna métricas agregadas por pacote no formato: pacote|cpuPercent|rssMb
      * Usa `top -b -n 1` (toybox Android) e faz fallback para `ps -A`.
      */
+    override fun getBatteryUseSummary(): String {
+        val result = exec(arrayOf("dumpsys", "batterystats", "--charged"), timeoutSeconds = 12L, maxChars = 512_000)
+        if (result.exitCode != 0) return ""
+        return BatteryUseParser.parse(result.stdout)
+    }
+
     override fun getTermuxProcessSummary(): String {
         val packages = exec(arrayOf("cmd", "package", "list", "packages", "-U", "com.termux"), timeoutSeconds = 5L, maxChars = 8000).stdout
         val uid = Regex("(?m)^package:com\\.termux\\s+uid:(\\d+)").find(packages)?.groupValues?.get(1)?.toIntOrNull()
@@ -388,6 +394,18 @@ class FolegoShellService : IShellService.Stub {
             process = ProcessBuilder(*cmd)
                 .redirectErrorStream(true)
                 .start()
+            val running = process
+            val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+            val watchdog = Thread {
+                try {
+                    if (!running.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                        timedOut.set(true)
+                        running.destroyForcibly()
+                    }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }.apply { isDaemon = true; start() }
             val sb = StringBuilder()
             BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
                 val buffer = CharArray(2048)
@@ -399,10 +417,9 @@ class FolegoShellService : IShellService.Stub {
                 }
             }
             val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            val exitCode = if (finished) process.exitValue() else {
-                process.destroyForcibly()
-                -2
-            }
+            if (!finished) { timedOut.set(true); process.destroyForcibly() }
+            watchdog.interrupt()
+            val exitCode = if (timedOut.get()) -2 else if (finished) process.exitValue() else -2
             ShellResult(exitCode, sb.toString())
         } catch (e: Exception) {
             ShellResult(-1, e.message.orEmpty())
