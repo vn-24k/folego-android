@@ -204,11 +204,12 @@ object DeviceTelemetry {
     }
 
     fun formatBytesCompact(bytes: Long): String {
-        val mb = bytes / (1024.0 * 1024.0)
-        return if (mb >= 1024.0) {
-            String.format(Locale("pt", "BR"), "%.1f GB", mb / 1024.0)
-        } else {
-            String.format(Locale("pt", "BR"), "%.0f MB", mb)
+        val value = bytes.coerceAtLeast(0)
+        return when {
+            value >= 1024L * 1024 * 1024 -> String.format(Locale("pt", "BR"), "%.1f GB", value / 1073741824.0)
+            value >= 1024L * 1024 -> String.format(Locale("pt", "BR"), "%.1f MB", value / 1048576.0)
+            value >= 1024 -> String.format(Locale("pt", "BR"), "%.1f KB", value / 1024.0)
+            else -> "$value B"
         }
     }
 

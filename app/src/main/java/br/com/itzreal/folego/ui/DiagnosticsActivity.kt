@@ -186,14 +186,14 @@ class DiagnosticsActivity : AppCompatActivity() {
             appendLine("Temperatura da bateria: $temp")
             appendLine("Estado informado pelo Android: ${snapshot.batteryHealth}")
             appendLine("Corrente: $current")
-            val power = snapshot.currentMa?.let { kotlin.math.abs(it.toLong()) * snapshot.batteryVoltageV / 1000 }
+            val power = snapshot.currentMa?.takeIf { snapshot.batteryVoltageV > 0 }?.let { kotlin.math.abs(it.toLong()) * snapshot.batteryVoltageV / 1000 }
             appendLine("Potência instantânea estimada: ${power?.let { String.format(Locale("pt", "BR"), "%.2f W", it) } ?: "Indisponível"}")
             appendLine("Carga estimada restante: ${charge?.let { "${it / 1000} mAh" } ?: "Indisponível"}")
             appendLine("Ciclos informados: ${cycle?.toString() ?: "Indisponível"}")
             appendLine("Capacidade original: indisponível quando o fabricante não fornece dados confiáveis.")
             appendLine("\nMEMÓRIA E ESPAÇO")
             appendLine("RAM livre: ${DeviceTelemetry.formatBytesCompact(snapshot.ramAvailableBytes)} de ${DeviceTelemetry.formatBytesCompact(snapshot.ramTotalBytes)}")
-            appendLine("Swap em uso: ${snapshot.swapUsedMb} de ${snapshot.swapTotalMb} MB")
+            appendLine("Swap em uso: ${if (snapshot.swapTotalMb > 0) "${snapshot.swapUsedMb} de ${snapshot.swapTotalMb} MB" else "Indisponível ou não configurado"}")
             appendLine("Espera por memória: $psi")
             appendLine("Armazenamento livre: ${DeviceTelemetry.formatBytesCompact(snapshot.storageFreeBytes)}")
             appendLine(storageTrend)
