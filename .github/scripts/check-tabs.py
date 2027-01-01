@@ -58,7 +58,9 @@ def locate_text(label):
         for node in root.iter():
             if node.get("text") == label:
                 return node
-        adb("shell", "input", "swipe", "400", "1750", "400", "600", "400")
+        display = adb("shell", "wm", "size").decode("utf-8")
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", display)[-1])
+        adb("shell", "input", "swipe", str(width // 2), str(int(height * 0.85)), str(width // 2), str(int(height * 0.3)), "400")
         time.sleep(1)
     raise AssertionError("Elemento não encontrado: " + label)
 
