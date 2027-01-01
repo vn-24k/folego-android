@@ -119,6 +119,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         addAction("Voltar") { finish() }
         scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
         setContentView(scroll)
+        if (intent.getBooleanExtra("show_history", false)) showHistory()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

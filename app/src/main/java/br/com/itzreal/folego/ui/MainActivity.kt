@@ -298,6 +298,9 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, DiagnosticsActivity::class.java))
         }
 
+        findViewById<View>(R.id.btnHistoryDetails).setOnClickListener {
+            startActivity(Intent(this, DiagnosticsActivity::class.java).putExtra("show_history", true))
+        }
         cardTurboBanner.setOnClickListener { handleShizukuAction() }
         findViewById<View>(R.id.cardHomeSummary).setOnClickListener {
             bottomNav.selectedItemId = R.id.nav_apps
