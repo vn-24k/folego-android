@@ -27,6 +27,7 @@ import br.com.itzreal.folego.core.OptimizerEngine
 import br.com.itzreal.folego.core.ShizukuBridge
 import br.com.itzreal.folego.data.OptimizationStore
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -66,6 +67,12 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
         addAction("Medir agora e salvar no histórico") { runTask { measureAndSave() } }
         addAction("Histórico de medições") { runTask { database.history() } }
+        addAction("Apagar histórico de medições") {
+            MaterialAlertDialogBuilder(this).setTitle("Apagar medições?")
+                .setMessage("As medições salvas nesta tela serão removidas. O histórico de otimizações será preservado.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Apagar") { _, _ -> runTask { database.clear(); "Histórico de medições apagado." } }.show()
+        }
         addAction("Aplicativos e temperatura avançada") { runTask { advanced() } }
         addAction("Rede e processador") { runTask { networkAndCpu() } }
         addAction("Consumo de rede por aplicativo") { runTask { networkByApp() } }
@@ -222,8 +229,10 @@ class DiagnosticsActivity : AppCompatActivity() {
         val pending = ArrayDeque<String>()
         pending.add(DocumentsContract.getTreeDocumentId(tree))
         var truncated = false
-        while (pending.isNotEmpty() && items.size < 1000) {
+        val visited = mutableSetOf<String>()
+        while (pending.isNotEmpty() && items.size < 1000 && visited.size < 200) {
             val id = pending.removeFirst()
+            if (!visited.add(id)) continue
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
             contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { cursor ->
                 while (cursor.moveToNext() && items.size < 1000) {
@@ -249,7 +258,15 @@ class DiagnosticsActivity : AppCompatActivity() {
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(item.uri)?.use { stream ->
                     val buffer = ByteArray(65536)
-                    while (true) { val n = stream.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                    var readTotal = 0L
+                    while (true) {
+                        val n = stream.read(buffer)
+                        if (n < 0) break
+                        readTotal += n
+                        if (readTotal > item.size) error("O tamanho do arquivo mudou durante a leitura")
+                        digest.update(buffer, 0, n)
+                    }
+                    check(readTotal == item.size) { "Leitura incompleta" }
                     digest.digest().joinToString("") { "%02x".format(it) }
                 } ?: error("Arquivo inacessível")
             }.getOrNull()
@@ -296,6 +313,7 @@ private class ReadingStore(context: Context) : SQLiteOpenHelper(context, "folego
             } else appendLine("A variação de bateria exige duas medições com pelo menos 15 minutos, ambas sem carregamento.")
         }
     }
+    fun clear() { writableDatabase.delete("readings", null, null) }
     fun history(): String = readableDatabase.rawQuery("SELECT time,temp,battery,ram,storage FROM readings ORDER BY time DESC LIMIT 30", null).use { c ->
         val rows = mutableListOf<String>()
         while (c.moveToNext()) rows.add(format(c))

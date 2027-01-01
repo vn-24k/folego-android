@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_card"
+    android:orientation="vertical"
+    android:padding="16dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Fôlego" android:textColor="@color/text_primary" android:textStyle="bold" android:textSize="18sp" />
+    <TextView android:id="@+id/widgetReading" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:textColor="@color/text_primary" android:textSize="14sp" />
+    <TextView android:id="@+id/widgetRefresh" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="10dp" android:paddingBottom="8dp" android:text="Atualizar leitura" android:textColor="@color/accent_cool" android:textStyle="bold" />
+</LinearLayout>
