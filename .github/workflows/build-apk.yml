@@ -50,10 +50,7 @@ jobs:
           test -x "$APK_SIGNER"
           "$APK_SIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/folego-previous.apk" https://github.com/vn-24k/folego-android/releases/download/v1.2.0/Folego-v1.2.0.apk
-          OLD_CERT=$("$APK_SIGNER" verify --print-certs "$RUNNER_TEMP/folego-previous.apk" | grep 'Signer #1 certificate SHA-256 digest:')
-          NEW_CERT=$("$APK_SIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'Signer #1 certificate SHA-256 digest:')
-          test -n "$OLD_CERT" && test "$OLD_CERT" = "$NEW_CERT"
-          echo "A assinatura corresponde à versão 1.2.0."
+          python3 .github/scripts/compare-apk-certificates.py "$RUNNER_TEMP/folego-previous.apk" app/build/outputs/apk/release/app-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
