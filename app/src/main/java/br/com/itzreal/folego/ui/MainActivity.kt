@@ -696,7 +696,7 @@ class MainActivity : AppCompatActivity() {
             TurboStatus.NOT_INSTALLED -> {
                 setDotColor(R.color.accent_hot)
                 txtTurboTitle.text = "Ative o Modo Turbo (sem root)"
-                txtTurboSubtitle.text = "Instale o Shizuku gratuito para liberar automação total em 1 clique."
+                txtTurboSubtitle.text = "Instale o Shizuku para acessar leituras e ajustes avançados."
                 txtTurboAction.text = "Guia"
                 txtSettingsShizukuStatus.text = "Status: Shizuku não instalado. Use o passo a passo para ativar."
                 btnShizukuAction.text = "Instalar Shizuku"

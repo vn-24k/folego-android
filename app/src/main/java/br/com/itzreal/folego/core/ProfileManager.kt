@@ -45,7 +45,7 @@ class ProfileManager(
                 return blocked("Proteção térmica ativa. Aguarde o resfriamento ou restaure os ajustes térmicos.")
             }
             if (target == AppProfile.GAME && before.batteryTempC >= ThermalEngine.TEMP_LEVEL_2) {
-                return blocked("A bateria está quente. Aguarde o resfriamento antes de jogar.")
+                return blocked("A bateria está quente. Aguarde o resfriamento antes de ativar o perfil.")
             }
             if (store.getProfileRollback() != null) {
                 onProgress("Restaurando o perfil anterior…")
